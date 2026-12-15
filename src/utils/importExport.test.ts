@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import * as XLSX from 'xlsx';
 import { createBlankHousehold } from '../data/presets';
-import { buildHouseholdWorkbook, importHouseholdFromWorkbook, parseHouseholdJson } from './importExport';
+import {
+  buildHouseholdWorkbook,
+  importHouseholdFile,
+  importHouseholdFromWorkbook,
+  MAX_IMPORT_BYTES,
+  parseHouseholdJson,
+} from './importExport';
 import { computeHouseholdMetrics } from '../engine/calculations';
 import type { HouseholdState } from '../types/finance';
 
@@ -92,5 +99,30 @@ describe('Import / Export Utilities', () => {
     expect(Math.round(impMetrics.totalSpendingYearly)).toBe(Math.round(origMetrics.totalSpendingYearly));
     expect(Math.round(impMetrics.netWorth)).toBe(Math.round(origMetrics.netWorth));
     expect(Math.round(impMetrics.projection[10].etfTotal)).toBe(Math.round(origMetrics.projection[10].etfTotal));
+  });
+});
+
+describe('importHouseholdFile', () => {
+  it('imports a JSON backup and an Excel workbook', async () => {
+    const state = createSyntheticTestHousehold();
+    const json = new File([JSON.stringify(state)], 'backup.json');
+    expect((await importHouseholdFile(json)).members).toHaveLength(2);
+
+    const bytes = XLSX.write(buildHouseholdWorkbook(state), { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const xlsx = new File([bytes], 'backup.xlsx');
+    const imported = await importHouseholdFile(xlsx);
+    expect(imported.members.map((m) => m.salaryYearly)).toEqual([80000, 90000]);
+  });
+
+  it('refuses oversized and unsupported files', async () => {
+    const huge = new File([new Uint8Array(MAX_IMPORT_BYTES + 1)], 'huge.xlsx');
+    await expect(importHouseholdFile(huge)).rejects.toThrow('larger than 20 MB');
+    await expect(importHouseholdFile(new File(['x'], 'notes.txt'))).rejects.toThrow('.xlsx');
+  });
+
+  it('does not let a JSON backup change object prototypes', async () => {
+    const hostile = new File(['{"name":"x","__proto__":{"polluted":true},"rates":{"__proto__":{"polluted":true}}}'], 'x.json');
+    await importHouseholdFile(hostile);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });

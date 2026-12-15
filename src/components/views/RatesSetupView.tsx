@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   Copy,
   Download,
@@ -19,8 +18,7 @@ import {
 import {
   exportHouseholdJson,
   exportHouseholdXlsx,
-  importHouseholdFromWorkbook,
-  parseHouseholdJson,
+  importHouseholdFile,
 } from '../../utils/importExport';
 import { formatCurrency } from '../../utils/format';
 import { Button, Card, FieldLabel, inputClass, PageHeader } from '../ui/Primitives';
@@ -84,19 +82,10 @@ export function RatesSetupView({
     if (!file) return;
     setImportMessage(null);
     try {
-      if (file.name.toLowerCase().endsWith('.json')) {
-        const ws = parseHouseholdJson(await file.text());
-        onCreateWorkspace(ws);
-        setImportMessage({ type: 'ok', text: `Imported JSON workspace "${ws.name}".` });
-      } else if (/\.xlsx?$/i.test(file.name)) {
-        const buf = await file.arrayBuffer();
-        const wb = XLSX.read(buf, { type: 'array' });
-        const ws = importHouseholdFromWorkbook(wb, file.name);
-        onCreateWorkspace(ws);
-        setImportMessage({ type: 'ok', text: `Imported Excel workbook "${ws.name}".` });
-      } else {
-        setImportMessage({ type: 'err', text: 'Unsupported file format. Please choose .xlsx or .json.' });
-      }
+      const ws = await importHouseholdFile(file);
+      onCreateWorkspace(ws);
+      const kind = file.name.toLowerCase().endsWith('.json') ? 'JSON workspace' : 'Excel workbook';
+      setImportMessage({ type: 'ok', text: `Imported ${kind} "${ws.name}".` });
     } catch (err) {
       setImportMessage({
         type: 'err',

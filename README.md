@@ -76,6 +76,7 @@ Track existing holdings (`Crypto`, `AU share`, `US share`, `ETF`, `Fixed Interes
 - **Local Storage Only**: Workspaces and light/dark theme preferences are saved locally in your browser (`localStorage`). No data is transmitted over the network.
 - **JSON Backups**: Export and re-import complete household snapshots via **Rates & Setup → Export JSON / Import .xlsx / .json**.
 - **7-Tab Excel Workbooks (`.xlsx`)**: Export or import structured workbooks containing `Summary`, `Budget`, `Tax`, `Tax Deductions`, `Balance Sheet`, `Portfolio`, and `Rates` tabs.
+- **Safe Imports**: Files over 20 MB are refused, and workbooks are read as values only, so formulas, HTML and macros are never evaluated. SheetJS is installed from the SheetJS CDN (`0.20.3`), because the npm `xlsx` package stopped at `0.18.5`, which has known prototype-pollution and ReDoS vulnerabilities.
 - **Keeping Backups Private**: If you export personal `.json` or `.xlsx` files, store them outside this repository so they are never accidentally committed.
 
 ---

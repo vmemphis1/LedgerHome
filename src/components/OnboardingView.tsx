@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   ArrowRight,
   FileSpreadsheet,
@@ -10,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { HouseholdState } from '../types/finance';
 import { createBlankHousehold } from '../data/presets';
-import { importHouseholdFromWorkbook, parseHouseholdJson } from '../utils/importExport';
+import { importHouseholdFile } from '../utils/importExport';
 import { Button, Card, FieldLabel, inputClass } from './ui/Primitives';
 
 interface OnboardingViewProps {
@@ -34,18 +33,7 @@ export function OnboardingView({ onCreateWorkspace, onCancel }: OnboardingViewPr
     if (!file) return;
     setImportError(null);
     try {
-      if (file.name.toLowerCase().endsWith('.json')) {
-        const text = await file.text();
-        const imported = parseHouseholdJson(text);
-        onCreateWorkspace(imported);
-      } else if (/\.xlsx?$/i.test(file.name)) {
-        const buf = await file.arrayBuffer();
-        const wb = XLSX.read(buf, { type: 'array' });
-        const imported = importHouseholdFromWorkbook(wb, file.name);
-        onCreateWorkspace(imported);
-      } else {
-        setImportError('Please select a .xlsx Excel workbook or .json backup file.');
-      }
+      onCreateWorkspace(await importHouseholdFile(file));
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Could not parse the selected file.');
     } finally {
