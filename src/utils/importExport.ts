@@ -765,3 +765,25 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
 
   return state;
 }
+
+/** Backups are small; refusing very large files avoids freezing the tab on a hostile or corrupt workbook. */
+export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Reads a JSON backup or an Excel workbook chosen by the user into a household.
+ * Throws an Error with a user-facing message for unsupported or oversized files.
+ */
+export async function importHouseholdFile(file: File): Promise<HouseholdState> {
+  if (file.size > MAX_IMPORT_BYTES) {
+    throw new Error('That file is larger than 20 MB. Please choose a LedgerHome .json backup or .xlsx workbook.');
+  }
+  if (file.name.toLowerCase().endsWith('.json')) {
+    return parseHouseholdJson(await file.text());
+  }
+  if (/\.xlsx?$/i.test(file.name)) {
+    // Read values only: formulas are never evaluated and HTML or VBA content is ignored.
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellFormula: false, cellHTML: false, bookVBA: false });
+    return importHouseholdFromWorkbook(wb, file.name);
+  }
+  throw new Error('Please select a .xlsx Excel workbook or .json backup file.');
+}
