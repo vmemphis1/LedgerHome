@@ -1,3 +1,4 @@
+import { yearOptions } from '../../data/periods';
 import React, { useMemo, useState } from 'react';
 import {
   Edit3,
@@ -23,6 +24,7 @@ import {
   inputClass,
   Modal,
   PageHeader,
+  Select,
   StatCard,
 } from '../ui/Primitives';
 
@@ -55,6 +57,10 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
   const [fReceipt, setFReceipt] = useState('');
   const [fNotes, setFNotes] = useState('');
   const [fIsEstimate, setFIsEstimate] = useState(false);
+  const linkedExpense = fIsEstimate && editing?.linkedSpendingId
+    ? state.spendingItems.find(item => item.id === editing.linkedSpendingId)
+    : undefined;
+  const amountText = linkedExpense ? String(Number((linkedExpense.monthlyAmount * 12).toFixed(2))) : fAmount;
 
   const memberNameMap = useMemo(
     () => new Map(state.members.map((m) => [m.id, m.name])),
@@ -141,7 +147,7 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     const finalCat = fCategory === '__new__' ? fCustomCat.trim() || 'Other' : fCategory;
-    const amount = Math.max(0, Number(fAmount) || 0);
+    const amount = Math.max(0, Number(amountText) || 0);
     const pct = Math.max(0, Math.min(100, Number(fPct) || 0));
 
     onUpdateState((prev) => {
@@ -213,7 +219,7 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
   };
 
   const liveClaimablePreview =
-    (Math.max(0, Number(fAmount) || 0) * Math.max(0, Math.min(100, Number(fPct) || 0))) / 100;
+    (Math.max(0, Number(amountText) || 0) * Math.max(0, Math.min(100, Number(fPct) || 0))) / 100;
 
   return (
     <div className="space-y-8">
@@ -229,24 +235,16 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
 
       {/* Claimable Summary Strip */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {metrics.memberTax.map((mt) => {
-          const bucket = metrics.deductionsByPerson[mt.memberId] ?? {
-            total: 0,
-            unionFees: 0,
-            nonUnion: 0,
-          };
-          return (
-            <StatCard
-              key={mt.memberId}
-              label={`${mt.name} — Itemised`}
-              value={fmt(bucket.total)}
-              subtext={`Claimed: ${formatCurrency(mt.workRelatedDeductions, { symbol: sym })}`}
-            />
-          );
-        })}
+        {metrics.memberTax.map((mt) => (
+          <StatCard
+            key={mt.memberId}
+            label={mt.name}
+            value={fmt(mt.itemisedDeductions)}
+          />
+        ))}
 
         <StatCard
-          label={`Household (${state.rates.financialYear})`}
+          label="Household"
           value={fmt(metrics.totalClaimableDeductionsHousehold)}
           accent="teal"
         />
@@ -301,7 +299,7 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
               />
             </div>
 
-            <select
+            <Select
               value={fyFilter}
               onChange={(e) => setFyFilter(e.target.value)}
               className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -312,9 +310,9 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
                   FY {fy}
                 </option>
               ))}
-            </select>
+            </Select>
 
-            <select
+            <Select
               value={personFilter}
               onChange={(e) => setPersonFilter(e.target.value)}
               className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -326,7 +324,7 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
                 </option>
               ))}
               <option value="UNALLOCATED">Unallocated</option>
-            </select>
+            </Select>
           </div>
           <span className="text-xs text-slate-500 tabular-nums">
             {filtered.length} {filtered.length === 1 ? 'record' : 'records'}
@@ -481,17 +479,17 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
               />
             </FieldLabel>
             <FieldLabel label="Financial Year">
-              <input
-                type="text"
+              <Select
                 value={fFy}
                 onChange={(e) => setFFy(e.target.value)}
-                placeholder="2026–27"
                 className={inputClass}
                 required
-              />
+              >
+                {yearOptions(state).map(year => <option key={year}>{year}</option>)}
+              </Select>
             </FieldLabel>
             <FieldLabel label="Person">
-              <select
+              <Select
                 value={fPersonId}
                 onChange={(e) => setFPersonId(e.target.value)}
                 className={inputClass}
@@ -502,7 +500,7 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
                     {m.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </FieldLabel>
           </div>
 
@@ -518,7 +516,7 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
               />
             </FieldLabel>
             <FieldLabel label="Category">
-              <select
+              <Select
                 value={fCategory}
                 onChange={(e) => setFCategory(e.target.value)}
                 className={inputClass}
@@ -529,7 +527,7 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
                   </option>
                 ))}
                 <option value="__new__">+ New category...</option>
-              </select>
+              </Select>
             </FieldLabel>
           </div>
 
@@ -557,12 +555,13 @@ export function TaxDeductionsView({ state, metrics, onUpdateState }: TaxDeductio
           </FieldLabel>
 
           <div className="grid gap-4 sm:grid-cols-3">
-            <FieldLabel label={`Amount (${sym})`}>
+            <FieldLabel label={`Amount (${sym})`} hint={linkedExpense ? "From Budget" : undefined}>
               <input
                 type="number"
                 min="0"
                 step="0.01"
-                value={fAmount}
+                readOnly={Boolean(linkedExpense)}
+                value={amountText}
                 onChange={(e) => setFAmount(e.target.value)}
                 className={`${inputClass} tabular-nums`}
                 required

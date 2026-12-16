@@ -1,11 +1,9 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowRight,
-  FileSpreadsheet,
   Plus,
   Trash2,
   Upload,
-  Wallet,
 } from 'lucide-react';
 import type { HouseholdState } from '../types/finance';
 import { createBlankHousehold } from '../data/presets';
@@ -14,13 +12,10 @@ import { Button, Card, FieldLabel, inputClass } from './ui/Primitives';
 
 interface OnboardingViewProps {
   onCreateWorkspace: (state: HouseholdState) => void;
-  onCancel?: () => void;
 }
 
-export function OnboardingView({ onCreateWorkspace, onCancel }: OnboardingViewProps) {
-  const [mode, setMode] = useState<'choose' | 'scratch'>('choose');
-  const [householdName, setHouseholdName] = useState('My Household');
-  const [financialYear, setFinancialYear] = useState('2026–27');
+export function OnboardingView({ onCreateWorkspace }: OnboardingViewProps) {
+  const [householdName, setHouseholdName] = useState('My finances');
   const [currencySymbol, setCurrencySymbol] = useState('$');
   const [members, setMembers] = useState<Array<{ name: string; salary: string }>>([
     { name: 'Me', salary: '' },
@@ -51,133 +46,37 @@ export function OnboardingView({ onCreateWorkspace, onCancel }: OnboardingViewPr
       }));
 
     const ws = createBlankHousehold(
-      householdName.trim() || 'My Household',
+      householdName.trim() || 'My finances',
       cleanedMembers
     );
-    ws.rates.financialYear = financialYear.trim() || '2026–27';
     ws.rates.currencySymbol = currencySymbol.trim() || '$';
-    const fyStartMatch = ws.rates.financialYear.match(/^(\d{4})/);
-    if (fyStartMatch) {
-      const yr = Number(fyStartMatch[1]);
-      ws.rates.fyStartDate = `${yr}-07-01`;
-      ws.rates.fyEndDate = `${yr + 1}-06-30`;
-    }
     onCreateWorkspace(ws);
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f6f7f9] px-4 py-12 dark:bg-[#0b1120]">
-      <div className="w-full max-w-2xl">
-        <div className="mb-10 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-lg shadow-teal-700/20 dark:bg-teal-600">
-            <Wallet className="h-5 w-5" />
-          </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            LedgerHome
-          </h1>
-          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-            Private, local-first household budgeting, tax, balance sheet, and ETF planning.
-          </p>
-        </div>
-
-        {mode === 'choose' ? (
-          <>
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Card className="flex flex-col justify-between transition-all hover:border-teal-600/50 hover:shadow-md">
-                <div>
-                  <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
-                    <Plus className="h-5 w-5" />
-                  </div>
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                    Start from Scratch
-                  </h2>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    Set up a blank household workspace with your own members, income, expenses, and
-                    goals.
-                  </p>
-                </div>
-                <Button className="mt-6 w-full" onClick={() => setMode('scratch')}>
-                  Create household
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </Card>
-
-              <Card className="flex flex-col justify-between transition-all hover:border-amber-500/50 hover:shadow-md">
-                <div>
-                  <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
-                    <FileSpreadsheet className="h-5 w-5" />
-                  </div>
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                    Import File
-                  </h2>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    Import an <span className="font-medium">.xlsx</span> workbook or{' '}
-                    <span className="font-medium">.json</span> backup stored locally in your
-                    browser.
-                  </p>
-                </div>
-                <div className="mt-6">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".xlsx,.xls,.json"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-                  <Button
-                    variant="secondary"
-                    className="w-full"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload className="h-4 w-4" />
-                    Choose file
-                  </Button>
-                </div>
-              </Card>
-            </div>
-
-            {importError && (
-              <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-center text-xs text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300">
-                {importError}
-              </div>
-            )}
-
-            {onCancel && (
-              <div className="mt-6 text-center">
-                <Button variant="ghost" onClick={onCancel}>
-                  Back to current workspace
-                </Button>
-              </div>
-            )}
-          </>
-        ) : (
-          <Card className="mx-auto max-w-xl">
+    <div className="min-h-screen text-slate-900 dark:text-slate-100">
+      <header className="masthead">
+        <div className="frame flex h-16 items-center gap-3 font-semibold"><span className="monogram">lh</span>LedgerHome</div>
+      </header>
+      <main className="frame">
+        <div className="page-heading"><h1 className="text-2xl font-medium">Set up your workbook</h1></div>
+        <div className="mx-auto grid max-w-4xl items-start gap-8 py-4 md:grid-cols-[minmax(0,1fr)_255px]">
+          <Card>
             <form onSubmit={handleStartScratch} className="space-y-5">
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                New Household
+                New workbook
               </h2>
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
-                  <FieldLabel label="Household name">
+                  <FieldLabel label="Workbook name">
                     <input
                       type="text"
                       value={householdName}
                       onChange={(e) => setHouseholdName(e.target.value)}
-                      placeholder="e.g. My Household"
+                      placeholder="e.g. My finances"
                       className={inputClass}
                       required
-                    />
-                  </FieldLabel>
-                </div>
-                <div>
-                  <FieldLabel label="Financial year">
-                    <input
-                      type="text"
-                      value={financialYear}
-                      onChange={(e) => setFinancialYear(e.target.value)}
-                      placeholder="2026–27"
-                      className={inputClass}
                     />
                   </FieldLabel>
                 </div>
@@ -212,14 +111,14 @@ export function OnboardingView({ onCreateWorkspace, onCancel }: OnboardingViewPr
                         placeholder={`Person ${idx + 1}`}
                         className={inputClass}
                       />
-                      <div className="relative w-44 shrink-0">
+                      <div className="relative w-32 shrink-0 sm:w-44">
                         <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs text-slate-400">
                           {currencySymbol}
                         </span>
                         <input
                           type="number"
                           min="0"
-                          step="100"
+                          step="0.01"
                           value={m.salary}
                           onChange={(e) => {
                             const next = [...members];
@@ -258,18 +157,25 @@ export function OnboardingView({ onCreateWorkspace, onCancel }: OnboardingViewPr
               </div>
 
               <div className="flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
-                <Button type="button" variant="ghost" onClick={() => setMode('choose')}>
-                  Back
-                </Button>
                 <Button type="submit" size="lg">
-                  Launch workspace
+                  Create workbook
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </div>
             </form>
           </Card>
-        )}
-      </div>
+          <aside className="space-y-4 text-sm leading-relaxed">
+            <h2>Already have a workbook?</h2>
+            <p>Restore a LedgerHome backup or import a compatible Excel file.</p>
+            <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.json" onChange={handleFileChange} hidden />
+            <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>
+              <Upload size={16} /> Import workbook
+            </Button>
+            {importError && <p role="alert" className="text-rose-600">{importError}</p>}
+            <p className="border-t border-slate-300 pt-4 text-slate-500 dark:text-slate-400">Changes are saved in this browser. Download a backup in Settings before moving devices.</p>
+          </aside>
+        </div>
+      </main>
     </div>
   );
 }

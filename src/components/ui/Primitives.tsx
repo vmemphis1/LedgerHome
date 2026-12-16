@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { X } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 
 export function Card({
   children,
@@ -12,7 +12,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl border border-slate-200/75 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800/80 dark:bg-slate-900/90 ${
+      className={`panel rounded-2xl border border-slate-200/75 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800/80 dark:bg-slate-900/90 ${
         padding ? 'p-6' : ''
       } ${className}`}
     >
@@ -47,16 +47,16 @@ export function StatCard({
     <Component
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={`w-full rounded-2xl border border-slate-200/75 bg-white p-5 sm:p-6 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all dark:border-slate-800/80 dark:bg-slate-900/90 ${
+      className={`metric w-full rounded-2xl border border-slate-200/75 bg-white p-5 sm:p-6 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all dark:border-slate-800/80 dark:bg-slate-900/90 ${
         onClick
           ? 'cursor-pointer hover:border-teal-500/50 hover:shadow-md dark:hover:border-teal-500/40'
           : ''
       }`}
     >
-      <span className="block text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+      <span className="block text-sm font-medium text-slate-500 dark:text-slate-400">
         {label}
       </span>
-      <div className={`mt-2 text-2xl font-bold tracking-tight tabular-nums ${valueColor}`}>
+      <div className={`mt-2 text-2xl font-medium tracking-tight tabular-nums ${valueColor}`}>
         {value}
       </div>
       {subtext && (
@@ -74,8 +74,8 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{title}</h1>
+    <div className="page-heading flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-2xl font-medium tracking-tight text-slate-900 dark:text-white">{title}</h1>
       {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
     </div>
   );
@@ -275,5 +275,37 @@ export function EmptyState({
       )}
       {action && <div className="mt-4">{action}</div>}
     </div>
+  );
+}
+
+// Keep the editing text separate from the normalised value used in calculations.
+export function NumberField({ value, onChange, onBlur, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  const [draft, setDraft] = React.useState<string | null>(null);
+  return (
+    <input
+      {...props}
+      type="number"
+      value={draft ?? value}
+      onChange={event => {
+        setDraft(event.target.value);
+        onChange?.(event);
+      }}
+      onBlur={event => {
+        setDraft(null);
+        onBlur?.(event);
+      }}
+    />
+  );
+}
+
+export function Select({ className = '', ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <span className="relative block min-w-0 max-w-full">
+      <select {...props} className={`block max-w-full appearance-none pr-8 ${className}`} />
+      <ChevronDown
+        aria-hidden="true"
+        className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-500 dark:text-slate-300"
+      />
+    </span>
   );
 }

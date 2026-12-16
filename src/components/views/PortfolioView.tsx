@@ -1,44 +1,10 @@
-import React, { useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  Edit3,
-  Layers,
-  Plus,
-  Scale,
-  Trash2,
-  TrendingUp,
-} from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import type {
-  ComputedHouseholdMetrics,
-  CurrentHolding,
-  EtfTarget,
-  HoldingType,
-  HouseholdState,
-} from '../../types/finance';
+import { useState, type FormEvent } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import type { ComputedHouseholdMetrics, CurrentHolding, EtfTarget, HoldingType, HouseholdState } from '../../types/finance';
 import { CHART_PALETTE, uid } from '../../data/presets';
-import { formatCurrency, formatDisplayDate, formatPercent } from '../../utils/format';
-import {
-  Badge,
-  Button,
-  Card,
-  EmptyState,
-  FieldLabel,
-  inputClass,
-  Modal,
-  PageHeader,
-  SegmentedControl,
-  StatCard,
-} from '../ui/Primitives';
+import { formatCurrency, formatPercent } from '../../utils/format';
+import { Button, Card, FieldLabel, inputClass, Modal, NumberField, PageHeader } from '../ui/Primitives';
+import { ProjectionChart } from '../ui/ProjectionChart';
 
 interface PortfolioViewProps {
   state: HouseholdState;
@@ -46,883 +12,247 @@ interface PortfolioViewProps {
   onUpdateState: (updater: (prev: HouseholdState) => HouseholdState) => void;
 }
 
-const HOLDING_TYPES: HoldingType[] = [
-  'Crypto',
-  'AU share',
-  'US share',
-  'ETF',
-  'Fixed Interest',
-  'Other',
-];
+const types: HoldingType[] = ['ETF', 'AU share', 'US share', 'Crypto', 'Fixed Interest', 'Other'];
+const frequencies = new Map([
+  [52, 'Weekly'], [26, 'Fortnightly'], [12, 'Monthly'], [4, 'Quarterly'], [2, 'Twice a year'], [1, 'Annually'],
+]);
 
-export function PortfolioView({ state, metrics, onUpdateState }: PortfolioViewProps) {
-  const sym = state.rates.currencySymbol;
-  const fmt = (v: number, decimals = 0) => formatCurrency(v, { symbol: sym, decimals });
+type Position = { holding?: CurrentHolding; target?: EtfTarget };
 
-  const [chartMode, setChartMode] = useState<'growth' | 'by_etf'>('growth');
-
-  // Holding Modal
-  const [holdingModalOpen, setHoldingModalOpen] = useState(false);
-  const [editingHolding, setEditingHolding] = useState<CurrentHolding | null>(null);
-  const [hName, setHName] = useState('');
-  const [hSymbol, setHSymbol] = useState('');
-  const [hType, setHType] = useState<HoldingType>('ETF');
-  const [hCost, setHCost] = useState('');
-  const [hCurrent, setHCurrent] = useState('');
-
-  // ETF Modal
-  const [etfModalOpen, setEtfModalOpen] = useState(false);
-  const [editingEtf, setEditingEtf] = useState<EtfTarget | null>(null);
-  const [eTicker, setETicker] = useState('');
-  const [eName, setEName] = useState('');
-  const [eShare, setEShare] = useState('');
-  const [eFee, setEFee] = useState('0.08');
-  const [eReturn, setEReturn] = useState('6.0');
-  const [eColor, setEColor] = useState(CHART_PALETTE[0]);
-
-  const updatePlan = (patch: Partial<HouseholdState['portfolioPlan']>) => {
-    onUpdateState((prev) => ({
-      ...prev,
-      portfolioPlan: { ...prev.portfolioPlan, ...patch },
-    }));
+export function PortfolioView({ state, metrics: m, onUpdateState }: PortfolioViewProps) {
+  const { portfolioPlan: plan, currentHoldings, etfTargets } = state;
+  const symbol = state.rates.currencySymbol;
+  const fmt = (n: number, decimals = 0) => formatCurrency(n, { symbol, decimals });
+  const [editing, setEditing] = useState<Position | null>(null);
+  const [custom, setCustom] = useState(!frequencies.has(plan.purchasesPerYear));
+  const contribution = plan.amountInvestedPerYear / Math.max(1, plan.purchasesPerYear);
+  const last = m.projection[m.projection.length - 1];
+  const update = (patch: Partial<typeof plan>) => onUpdateState(prev => ({
+    ...prev, portfolioPlan: { ...prev.portfolioPlan, ...patch },
+  }));
+  const setFrequency = (count: number) => update({
+    purchasesPerYear: count, amountInvestedPerYear: Number((contribution * count).toFixed(2)),
+  });
+  const positions: Position[] = [
+    ...currentHoldings.map(holding => ({ holding, target: etfTargets.find(t => t.holdingId === holding.id) })),
+    ...etfTargets.filter(t => !currentHoldings.some(h => h.id === t.holdingId)).map(target => ({ target })),
+  ];
+  const mismatch = contribution > 0 && etfTargets.length > 0 && Math.abs(m.etfTotalTargetSharePct - 100) > 0.005;
+  const normalise = () => {
+    let cumulative = 0;
+    let allocated = 0;
+    const targets = etfTargets.map(t => {
+      cumulative += m.etfTotalTargetSharePct ? t.targetSharePct / m.etfTotalTargetSharePct : 1 / etfTargets.length;
+      const end = Math.round(cumulative * 10000);
+      const targetSharePct = (end - allocated) / 100;
+      allocated = end;
+      return { ...t, targetSharePct };
+    });
+    onUpdateState(prev => ({ ...prev, etfTargets: targets }));
   };
 
-  const openAddHolding = () => {
-    setEditingHolding(null);
-    setHName('');
-    setHSymbol('');
-    setHType('ETF');
-    setHCost('');
-    setHCurrent('');
-    setHoldingModalOpen(true);
-  };
-
-  const openEditHolding = (h: CurrentHolding) => {
-    setEditingHolding(h);
-    setHName(h.name);
-    setHSymbol(h.symbol);
-    setHType(h.type);
-    setHCost(String(h.costBasis));
-    setHCurrent(h.currentValue !== undefined ? String(h.currentValue) : '');
-    setHoldingModalOpen(true);
-  };
-
-  const handleSaveHolding = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!hName.trim()) return;
-    const costBasis = Math.max(0, Number(hCost) || 0);
-    const currentValue = hCurrent.trim() !== '' ? Math.max(0, Number(hCurrent) || 0) : undefined;
-    onUpdateState((prev) => ({
-      ...prev,
-      currentHoldings: editingHolding
-        ? prev.currentHoldings.map((h) =>
-            h.id === editingHolding.id
-              ? { ...h, name: hName.trim(), symbol: hSymbol.trim().toUpperCase(), type: hType, costBasis, currentValue }
-              : h
-          )
-        : [
-            ...prev.currentHoldings,
-            { id: uid('hd'), name: hName.trim(), symbol: hSymbol.trim().toUpperCase(), type: hType, costBasis, currentValue },
-          ],
-    }));
-    setHoldingModalOpen(false);
-  };
-
-  const openAddEtf = () => {
-    setEditingEtf(null);
-    const remaining = Math.max(0, Math.round((100 - metrics.etfTotalTargetSharePct) * 10) / 10);
-    setETicker('');
-    setEName('');
-    setEShare(String(remaining > 0 ? remaining : 25));
-    setEFee('0.08');
-    setEReturn('6.0');
-    setEColor(CHART_PALETTE[state.etfTargets.length % CHART_PALETTE.length]);
-    setEtfModalOpen(true);
-  };
-
-  const openEditEtf = (etf: EtfTarget) => {
-    setEditingEtf(etf);
-    setETicker(etf.ticker);
-    setEName(etf.name);
-    setEShare(String(etf.targetSharePct));
-    setEFee(String(etf.managementFeePct));
-    setEReturn(String(etf.expectedReturnBeforeFeesPct));
-    setEColor(etf.color || CHART_PALETTE[0]);
-    setEtfModalOpen(true);
-  };
-
-  const handleSaveEtf = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!eTicker.trim()) return;
-    const payload: Omit<EtfTarget, 'id'> = {
-      ticker: eTicker.trim().toUpperCase(),
-      name: eName.trim() || eTicker.trim().toUpperCase(),
-      targetSharePct: Math.max(0, Number(eShare) || 0),
-      managementFeePct: Math.max(0, Number(eFee) || 0),
-      expectedReturnBeforeFeesPct: Number(eReturn) || 0,
-      color: eColor,
+  const save = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editing) return;
+    const form = new FormData(event.currentTarget);
+    const field = (name: string) => String(form.get(name) ?? '').trim();
+    const name = field('name');
+    const ticker = field('symbol').toUpperCase();
+    const { holding, target } = editing;
+    const hasHolding = field('cost') !== '' || field('value') !== '';
+    const holdingId = hasHolding ? holding?.id ?? uid('hd') : undefined;
+    const nextHolding: CurrentHolding | undefined = holdingId ? {
+      ...holding, id: holdingId, name, symbol: ticker, type: field('type') as HoldingType,
+      costBasis: Number(field('cost') || field('value')), currentValue: field('value') ? Number(field('value')) : undefined,
+    } : undefined;
+    const nextTarget: EtfTarget = {
+      ...target, id: target?.id ?? uid('mix'), name, ticker, holdingId: holdingId ?? '',
+      targetSharePct: Number(field('weight')), managementFeePct: Number(field('fee')),
+      expectedReturnBeforeFeesPct: Number(field('return')),
+      color: target?.color ?? CHART_PALETTE[etfTargets.length % CHART_PALETTE.length],
     };
-    onUpdateState((prev) => ({
+    onUpdateState(prev => ({
       ...prev,
-      etfTargets: editingEtf
-        ? prev.etfTargets.map((x) => (x.id === editingEtf.id ? { ...payload, id: editingEtf.id } : x))
-        : [...prev.etfTargets, { ...payload, id: uid('etf') }],
+      currentHoldings: nextHolding
+        ? holding ? prev.currentHoldings.map(h => h.id === holding.id ? nextHolding : h) : [...prev.currentHoldings, nextHolding]
+        : prev.currentHoldings.filter(h => h.id !== holding?.id),
+      etfTargets: target ? prev.etfTargets.map(t => t.id === target.id ? nextTarget : t) : [...prev.etfTargets, nextTarget],
     }));
-    setEtfModalOpen(false);
+    setEditing(null);
   };
 
-  const normalizeEtfShares = () => {
-    const sum = state.etfTargets.reduce((s, e) => s + Math.max(0, e.targetSharePct), 0);
-    if (sum <= 0) return;
-    onUpdateState((prev) => ({
+  const remove = ({ holding, target }: Position) => {
+    if (!window.confirm(`Remove ${holding?.name ?? target?.name} from holdings and the investment mix?`)) return;
+    onUpdateState(prev => ({
       ...prev,
-      etfTargets: prev.etfTargets.map((e) => ({
-        ...e,
-        targetSharePct: Number(((e.targetSharePct / sum) * 100).toFixed(2)),
-      })),
+      currentHoldings: prev.currentHoldings.filter(h => h.id !== holding?.id),
+      etfTargets: prev.etfTargets.filter(t => t.id !== target?.id),
     }));
+    setEditing(null);
   };
-
-  const projectionChartData = useMemo(
-    () =>
-      metrics.projection.map((row) => {
-        const flat: Record<string, string | number> = {
-          year: `Y${row.year}`,
-          totalPaidIn: Math.round(row.totalPaidIn),
-          growth: Math.round(row.growth),
-          etfTotal: Math.round(row.etfTotal),
-        };
-        for (const etf of metrics.computedEtfs) {
-          flat[etf.ticker || etf.id] = Math.round(row.etfValues[etf.id] ?? 0);
-        }
-        return flat;
-      }),
-    [metrics.projection, metrics.computedEtfs]
-  );
-
-  const lastRow = metrics.projection[metrics.projection.length - 1];
-  const shareMismatch =
-    state.etfTargets.length > 0 && Math.abs(metrics.etfTotalTargetSharePct - 100) > 0.05;
 
   return (
-    <div className="space-y-8">
-      <PageHeader
-        title="Portfolio & ETFs"
-        actions={
-          <>
-            <Button variant="secondary" onClick={openAddHolding}>
-              <Plus className="h-4 w-4" />
-              Add Holding
-            </Button>
-            <Button onClick={openAddEtf}>
-              <Plus className="h-4 w-4" />
-              Add ETF
-            </Button>
-          </>
-        }
-      />
-
-      {/* Top KPI Strip */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label={`Projected ETFs (Yr ${state.portfolioPlan.projectionYears})`}
-          value={fmt(lastRow?.etfTotal ?? 0)}
-          subtext={`Growth: ${fmt(lastRow?.growth ?? 0)}`}
-          accent="teal"
-        />
-        <StatCard
-          label="Cash Above Emergency Fund"
-          value={fmt(metrics.cashLeftAboveEmergencyFund)}
-          subtext="Available above emergency fund"
-          accent={metrics.cashLeftAboveEmergencyFund >= 0 ? 'indigo' : 'rose'}
-        />
-        <StatCard
-          label="Current Holdings"
-          value={fmt(metrics.currentHoldingsValue)}
-          subtext={`Cost basis: ${fmt(metrics.currentHoldingsCostBasis)}`}
-          accent={metrics.currentHoldingsGainLoss >= 0 ? 'teal' : 'amber'}
-        />
-        <StatCard
-          label="Weighted Net Return"
-          value={formatPercent(metrics.etfWeightedReturnAfterFeesDecimal, 2)}
-          subtext={`MER: ${formatPercent(metrics.etfWeightedManagementFeeDecimal, 2)}`}
-          accent="default"
-        />
-      </div>
-
-      {/* Plan Inputs */}
-      <Card>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">ETF Plan Inputs</h2>
-          {metrics.cashLeftAboveEmergencyFund < 0 && (
-            <Badge tone="rose">
-              <AlertTriangle className="h-3 w-3" />
-              Lump sum exceeds cash above emergency fund
-            </Badge>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          <FieldLabel label={`Lump sum at start (${sym})`}>
-            <input
-              type="number"
-              min="0"
-              step="5000"
-              value={state.portfolioPlan.lumpSumAtStart}
-              onChange={(e) => updatePlan({ lumpSumAtStart: Math.max(0, Number(e.target.value) || 0) })}
-              className={`${inputClass} tabular-nums`}
-            />
-          </FieldLabel>
-          <FieldLabel label={`Invested per year (${sym})`}>
-            <input
-              type="number"
-              min="0"
-              step="1000"
-              value={state.portfolioPlan.amountInvestedPerYear}
-              onChange={(e) =>
-                updatePlan({ amountInvestedPerYear: Math.max(0, Number(e.target.value) || 0) })
-              }
-              className={`${inputClass} tabular-nums`}
-            />
-          </FieldLabel>
-          <FieldLabel label="Purchases per year">
-            <input
-              type="number"
-              min="1"
-              max="52"
-              value={state.portfolioPlan.purchasesPerYear}
-              onChange={(e) =>
-                updatePlan({ purchasesPerYear: Math.max(1, Math.min(52, Number(e.target.value) || 12)) })
-              }
-              className={`${inputClass} tabular-nums`}
-            />
-          </FieldLabel>
-          <FieldLabel label={`Brokerage per trade (${sym})`}>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={state.portfolioPlan.brokeragePerTrade}
-              onChange={(e) =>
-                updatePlan({ brokeragePerTrade: Math.max(0, Number(e.target.value) || 0) })
-              }
-              className={`${inputClass} tabular-nums`}
-            />
-          </FieldLabel>
-          <FieldLabel label="First purchase date">
-            <input
-              type="date"
-              value={state.portfolioPlan.firstPurchaseDate}
-              onChange={(e) => updatePlan({ firstPurchaseDate: e.target.value })}
-              className={inputClass}
-            />
-          </FieldLabel>
-          <FieldLabel label="Projection years">
-            <input
-              type="number"
-              min="1"
-              max="40"
-              value={state.portfolioPlan.projectionYears}
-              onChange={(e) =>
-                updatePlan({ projectionYears: Math.max(1, Math.min(40, Number(e.target.value) || 10)) })
-              }
-              className={`${inputClass} tabular-nums`}
-            />
-          </FieldLabel>
-        </div>
-      </Card>
-
-      {/* ETF Purchases Table */}
-      <Card padding={false}>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            ETF Target Allocation
-          </h2>
-          <div className="flex items-center gap-2">
-            {shareMismatch && (
-              <Button size="sm" variant="secondary" onClick={normalizeEtfShares}>
-                <Scale className="h-3.5 w-3.5" />
-                Normalise ({metrics.etfTotalTargetSharePct.toFixed(1)}% → 100%)
-              </Button>
-            )}
-            <Button size="sm" onClick={openAddEtf}>
-              <Plus className="h-3.5 w-3.5" />
-              Add ETF
-            </Button>
+    <div className="space-y-5">
+      <PageHeader title="Investment plan" actions={
+        <Button onClick={() => setEditing({})}><Plus size={16} />Add investment</Button>
+      } />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <Card className="min-w-0">
+          <div className="mb-5 flex flex-wrap justify-between gap-3">
+            <div><span className="caption">Portfolio today</span><strong className="figure">{fmt(m.portfolioValue)}</strong></div>
+            <div><span className="caption">Growth after fees</span><strong className="figure">{fmt(last.growth)}</strong></div>
+            <div><span className="caption">Projected in {last.year} {last.year === 1 ? 'year' : 'years'}</span><strong className="figure text-teal-700 dark:text-teal-300">{fmt(last.etfTotal)}</strong></div>
           </div>
-        </div>
-
-        {metrics.computedEtfs.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
-                  <th className="px-6 py-3">ETF</th>
-                  <th className="px-3 py-3 text-right">Target %</th>
-                  <th className="px-3 py-3 text-right">Per Purchase</th>
-                  <th className="px-3 py-3 text-right">Net Invested</th>
-                  <th className="px-3 py-3 text-right">MER</th>
-                  <th className="px-3 py-3 text-right">Return (Net)</th>
-                  <th className="px-3 py-3 text-right">Lump Sum</th>
-                  <th className="px-6 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 tabular-nums dark:divide-slate-800">
-                {metrics.computedEtfs.map((etf, idx) => (
-                  <tr key={etf.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
-                    <td className="px-6 py-3">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: etf.color || CHART_PALETTE[idx % CHART_PALETTE.length] }}
-                        />
-                        <div>
-                          <div className="font-bold text-slate-900 dark:text-white">{etf.ticker}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {etf.name}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-3 text-right font-semibold">
-                      {etf.targetSharePct.toFixed(1)}%
-                    </td>
-                    <td className="px-3 py-3 text-right">{fmt(etf.amountPerPurchase, 2)}</td>
-                    <td className="px-3 py-3 text-right">{fmt(etf.investedAfterBrokerage, 2)}</td>
-                    <td className="px-3 py-3 text-right text-slate-500">
-                      {etf.managementFeePct.toFixed(2)}%
-                    </td>
-                    <td className="px-3 py-3 text-right font-medium text-teal-700 dark:text-teal-400">
-                      {formatPercent(etf.expectedReturnAfterFeesDecimal, 2)}
-                    </td>
-                    <td className="px-3 py-3 text-right font-semibold">{fmt(etf.lumpSumSplit)}</td>
-                    <td className="px-6 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditEtf(etf)}
-                          aria-label={`Edit ${etf.ticker}`}
-                          className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateState((prev) => ({
-                              ...prev,
-                              etfTargets: prev.etfTargets.filter((x) => x.id !== etf.id),
-                            }))
-                          }
-                          aria-label={`Delete ${etf.ticker}`}
-                          className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-slate-200 bg-slate-50/80 font-bold tabular-nums dark:border-slate-700 dark:bg-slate-800/40">
-                  <td className="px-6 py-3 text-slate-900 dark:text-white">Total</td>
-                  <td
-                    className={`px-3 py-3 text-right ${
-                      shareMismatch ? 'text-amber-600 dark:text-amber-400' : ''
-                    }`}
-                  >
-                    {metrics.etfTotalTargetSharePct.toFixed(1)}%
-                  </td>
-                  <td className="px-3 py-3 text-right">{fmt(metrics.etfTotalAmountPerPurchase, 2)}</td>
-                  <td className="px-3 py-3 text-right">
-                    {fmt(metrics.etfTotalInvestedAfterBrokerage, 2)}
-                  </td>
-                  <td className="px-3 py-3 text-right">
-                    {formatPercent(metrics.etfWeightedManagementFeeDecimal, 2)}
-                  </td>
-                  <td className="px-3 py-3 text-right text-teal-700 dark:text-teal-400">
-                    {formatPercent(metrics.etfWeightedReturnAfterFeesDecimal, 2)}
-                  </td>
-                  <td className="px-3 py-3 text-right">{fmt(metrics.etfTotalLumpSum)}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        ) : (
-          <div className="p-6">
-            <EmptyState
-              icon={<TrendingUp className="h-5 w-5" />}
-              title="No ETF targets configured"
-              description="Add ETF targets with weights and expected returns to model your investment plan."
-              action={
-                <Button size="sm" onClick={openAddEtf}>
-                  <Plus className="h-3.5 w-3.5" />
-                  Add ETF
-                </Button>
-              }
-            />
-          </div>
-        )}
-      </Card>
-
-      {/* Multi-Year Projection Chart + Table */}
-      {metrics.computedEtfs.length > 0 && (
-        <Card padding={false}>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              {state.portfolioPlan.projectionYears}-Year Projection
-            </h2>
-            <SegmentedControl
-              size="xs"
-              value={chartMode}
-              onChange={setChartMode}
-              options={[
-                { value: 'growth', label: 'Paid In vs Growth' },
-                { value: 'by_etf', label: 'By ETF' },
-              ]}
-            />
-          </div>
-
-          <div className="p-6">
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                {chartMode === 'growth' ? (
-                  <AreaChart data={projectionChartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.15} vertical={false} />
-                    <XAxis dataKey="year" tick={{ fontSize: 11 }} />
-                    <YAxis
-                      tickFormatter={(v) => formatCurrency(v, { symbol: sym, compact: true })}
-                      tick={{ fontSize: 11 }}
-                    />
-                    <Tooltip formatter={(val: number, name: string) => [fmt(val), name]} />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    <Area
-                      type="monotone"
-                      dataKey="totalPaidIn"
-                      name="Total Paid In"
-                      stackId="1"
-                      stroke="#4F46E5"
-                      fill="#4F46E5"
-                      fillOpacity={0.25}
-                      strokeWidth={2}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="growth"
-                      name="Compound Growth"
-                      stackId="1"
-                      stroke="#10B981"
-                      fill="#10B981"
-                      fillOpacity={0.35}
-                      strokeWidth={2}
-                    />
-                  </AreaChart>
-                ) : (
-                  <AreaChart data={projectionChartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.15} vertical={false} />
-                    <XAxis dataKey="year" tick={{ fontSize: 11 }} />
-                    <YAxis
-                      tickFormatter={(v) => formatCurrency(v, { symbol: sym, compact: true })}
-                      tick={{ fontSize: 11 }}
-                    />
-                    <Tooltip formatter={(val: number, name: string) => [fmt(val), name]} />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    {metrics.computedEtfs.map((etf, idx) => {
-                      const col = etf.color || CHART_PALETTE[idx % CHART_PALETTE.length];
-                      return (
-                        <Area
-                          key={etf.id}
-                          type="monotone"
-                          dataKey={etf.ticker || etf.id}
-                          name={etf.ticker}
-                          stackId="etfs"
-                          stroke={col}
-                          fill={col}
-                          fillOpacity={0.28}
-                          strokeWidth={2}
-                        />
-                      );
-                    })}
-                  </AreaChart>
-                )}
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto border-t border-slate-100 dark:border-slate-800">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
-                  <th className="px-6 py-2.5">Year</th>
-                  <th className="px-3 py-2.5">Year Ending</th>
-                  <th className="px-3 py-2.5 text-right">Paid In</th>
-                  {metrics.computedEtfs.map((etf) => (
-                    <th key={etf.id} className="px-3 py-2.5 text-right">
-                      {etf.ticker}
-                    </th>
-                  ))}
-                  <th className="px-3 py-2.5 text-right">ETF Total</th>
-                  <th className="px-3 py-2.5 text-right">Total Paid In</th>
-                  <th className="px-3 py-2.5 text-right">Growth</th>
-                  <th className="px-6 py-2.5 text-right">ETF Share</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 tabular-nums dark:divide-slate-800">
-                {metrics.projection.map((row) => (
-                  <tr
-                    key={row.year}
-                    className={
-                      row.year === state.portfolioPlan.projectionYears
-                        ? 'bg-teal-50/40 font-semibold dark:bg-teal-500/10'
-                        : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
-                    }
-                  >
-                    <td className="px-6 py-2 font-medium">{row.year}</td>
-                    <td className="px-3 py-2 text-slate-500">{formatDisplayDate(row.yearEnding)}</td>
-                    <td className="px-3 py-2 text-right">{fmt(row.paidInDuringYear)}</td>
-                    {metrics.computedEtfs.map((etf) => (
-                      <td key={etf.id} className="px-3 py-2 text-right text-slate-600 dark:text-slate-300">
-                        {fmt(row.etfValues[etf.id] ?? 0)}
-                      </td>
-                    ))}
-                    <td className="px-3 py-2 text-right font-bold text-slate-900 dark:text-white">
-                      {fmt(row.etfTotal)}
-                    </td>
-                    <td className="px-3 py-2 text-right text-slate-600 dark:text-slate-300">
-                      {fmt(row.totalPaidIn)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-semibold text-emerald-700 dark:text-emerald-400">
-                      {row.growth > 0.5 ? fmt(row.growth) : '—'}
-                    </td>
-                    <td className="px-6 py-2 text-right text-slate-500">
-                      {formatPercent(row.etfShareOfAllInvestments, 1)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <ProjectionChart metrics={m} symbol={symbol} height={193} />
+          <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-slate-500 dark:text-slate-300">
+            <span><i className="mr-2 inline-block w-5 border-t-2 border-sky-600 align-middle" />Portfolio value</span>
           </div>
         </Card>
-      )}
-
-      {/* Current Holdings Table */}
-      <Card padding={false}>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Current Holdings</h2>
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={state.portfolioPlan.useHoldingsSumForCurrentValue}
-                onChange={(e) =>
-                  updatePlan({ useHoldingsSumForCurrentValue: e.target.checked })
-                }
-                className="h-3.5 w-3.5 rounded accent-teal-700"
-              />
-              Use individual values
-            </label>
-            <Button size="sm" variant="secondary" onClick={openAddHolding}>
-              <Plus className="h-3.5 w-3.5" />
-              Add Holding
-            </Button>
-          </div>
-        </div>
-
-        {metrics.computedHoldings.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
-                  <th className="px-6 py-3">Holding</th>
-                  <th className="px-4 py-3">Symbol</th>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3 text-right">Share of Cost</th>
-                  <th className="px-4 py-3 text-right">Cost Basis</th>
-                  {state.portfolioPlan.useHoldingsSumForCurrentValue && (
-                    <th className="px-4 py-3 text-right">Current Value</th>
-                  )}
-                  <th className="px-6 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 tabular-nums dark:divide-slate-800">
-                {metrics.computedHoldings.map((h) => (
-                  <tr key={h.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
-                    <td className="px-6 py-3 font-medium text-slate-900 dark:text-white">{h.name}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-500">{h.symbol || '—'}</td>
-                    <td className="px-4 py-3">
-                      <Badge tone={h.type === 'Crypto' ? 'amber' : 'indigo'}>{h.type}</Badge>
-                    </td>
-                    <td className="px-4 py-3 text-right text-slate-500">
-                      {formatPercent(h.shareOfCostBasis, 2)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold text-slate-900 dark:text-white">
-                      {fmt(h.costBasis, 2)}
-                    </td>
-                    {state.portfolioPlan.useHoldingsSumForCurrentValue && (
-                      <td className="px-4 py-3 text-right text-slate-700 dark:text-slate-200">
-                        {fmt(h.currentValue ?? h.costBasis, 2)}
-                      </td>
-                    )}
-                    <td className="px-6 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditHolding(h)}
-                          aria-label={`Edit ${h.name}`}
-                          className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateState((prev) => ({
-                              ...prev,
-                              currentHoldings: prev.currentHoldings.filter((x) => x.id !== h.id),
-                            }))
-                          }
-                          aria-label={`Delete ${h.name}`}
-                          className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-slate-200 bg-slate-50/80 font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-800/40">
-                  <td colSpan={3} className="px-6 py-2.5 text-slate-700 dark:text-slate-200">
-                    Total Cost Basis
-                  </td>
-                  <td className="px-4 py-2.5 text-right">100.00%</td>
-                  <td className="px-4 py-2.5 text-right">{fmt(metrics.currentHoldingsCostBasis, 2)}</td>
-                  {state.portfolioPlan.useHoldingsSumForCurrentValue && (
-                    <td className="px-4 py-2.5 text-right">{fmt(metrics.currentHoldingsValue, 2)}</td>
-                  )}
-                  <td />
-                </tr>
-                <tr className="bg-slate-50/40 text-xs tabular-nums dark:bg-slate-800/20">
-                  <td colSpan={4} className="px-6 py-2 text-slate-500">
-                    Current Value
-                  </td>
-                  <td className="px-4 py-2 text-right font-semibold text-slate-900 dark:text-white">
-                    {fmt(metrics.currentHoldingsValue, 2)}
-                  </td>
-                  <td colSpan={state.portfolioPlan.useHoldingsSumForCurrentValue ? 2 : 1} />
-                </tr>
-                <tr className="bg-slate-50/40 text-xs font-bold tabular-nums dark:bg-slate-800/20">
-                  <td colSpan={4} className="px-6 py-2.5 text-slate-700 dark:text-slate-200">
-                    Unrealised Gain / Loss
-                  </td>
-                  <td
-                    className={`px-4 py-2.5 text-right ${
-                      metrics.currentHoldingsGainLoss >= 0
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-rose-600 dark:text-rose-400'
-                    }`}
-                  >
-                    {formatCurrency(metrics.currentHoldingsGainLoss, {
-                      symbol: sym,
-                      decimals: 2,
-                      showSign: true,
-                    })}{' '}
-                    ({formatPercent(metrics.currentHoldingsGainLossPct, 1)})
-                  </td>
-                  <td colSpan={state.portfolioPlan.useHoldingsSumForCurrentValue ? 2 : 1} />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        ) : (
-          <div className="p-6">
-            <EmptyState
-              icon={<Layers className="h-5 w-5" />}
-              title="No current holdings recorded"
-              action={
-                <Button size="sm" variant="secondary" onClick={openAddHolding}>
-                  <Plus className="h-3.5 w-3.5" />
-                  Add holding
-                </Button>
-              }
-            />
-          </div>
-        )}
-      </Card>
-
-      {/* Holding Modal */}
-      <Modal
-        open={holdingModalOpen}
-        onClose={() => setHoldingModalOpen(false)}
-        title={editingHolding ? 'Edit Holding' : 'Add Holding'}
-      >
-        <form onSubmit={handleSaveHolding} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <FieldLabel label="Holding name">
-              <input
-                type="text"
-                value={hName}
-                onChange={(e) => setHName(e.target.value)}
-                placeholder="e.g. Index ETF, Stock"
-                className={inputClass}
-                required
-              />
+        <Card>
+          <h2 className="mb-4">Contribution schedule</h2>
+          <div className="grid grid-cols-2 gap-3">
+            <FieldLabel label={`Amount (${symbol})`}>
+              <NumberField className={inputClass} min={0} step="0.01" value={Number(contribution.toFixed(2))}
+                onChange={e => update({ amountInvestedPerYear: Math.max(0, Number(e.target.value)) * plan.purchasesPerYear })} />
             </FieldLabel>
-            <FieldLabel label="Ticker / Symbol">
-              <input
-                type="text"
-                value={hSymbol}
-                onChange={(e) => setHSymbol(e.target.value)}
-                placeholder="e.g. VTI"
-                className={inputClass}
-              />
-            </FieldLabel>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <FieldLabel label="Type">
-              <select
-                value={hType}
-                onChange={(e) => setHType(e.target.value as HoldingType)}
-                className={inputClass}
-              >
-                {HOLDING_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
+            <FieldLabel label="Frequency">
+              <select className={inputClass} value={custom ? 'custom' : plan.purchasesPerYear}
+                onChange={e => {
+                  setCustom(e.target.value === 'custom');
+                  if (e.target.value !== 'custom') setFrequency(Number(e.target.value));
+                }}>
+                {Array.from(frequencies, ([n, label]) => <option value={n} key={n}>{label}</option>)}
+                <option value="custom">Custom</option>
               </select>
             </FieldLabel>
-            <FieldLabel label={`Cost Basis (${sym})`}>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={hCost}
-                onChange={(e) => setHCost(e.target.value)}
-                className={`${inputClass} tabular-nums`}
-                required
-              />
+            {custom && <FieldLabel label="Times per year">
+              <NumberField className={inputClass} min={1} max={52} value={plan.purchasesPerYear}
+                onChange={e => setFrequency(Math.min(52, Math.max(1, Math.round(Number(e.target.value)))))} />
+            </FieldLabel>}
+            <FieldLabel label={`Fee per trade (${symbol})`}>
+              <NumberField className={inputClass} min={0} step="0.01" value={plan.brokeragePerTrade}
+                onChange={e => update({ brokeragePerTrade: Math.max(0, Number(e.target.value)) })} />
             </FieldLabel>
-            <FieldLabel label={`Current Value (${sym})`}>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={hCurrent}
-                onChange={(e) => setHCurrent(e.target.value)}
-                placeholder="Optional"
-                className={`${inputClass} tabular-nums`}
-              />
+            <FieldLabel label="Projection years">
+              <NumberField className={inputClass} min={1} max={40} value={plan.projectionYears}
+                onChange={e => update({ projectionYears: Math.min(40, Math.max(1, Math.round(Number(e.target.value)))) })} />
             </FieldLabel>
-          </div>
-          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
-            <Button type="button" variant="secondary" onClick={() => setHoldingModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit">{editingHolding ? 'Save' : 'Add holding'}</Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* ETF Target Modal */}
-      <Modal
-        open={etfModalOpen}
-        onClose={() => setEtfModalOpen(false)}
-        title={editingEtf ? 'Edit ETF' : 'Add Target ETF'}
-      >
-        <form onSubmit={handleSaveEtf} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <FieldLabel label="Ticker">
-              <input
-                type="text"
-                value={eTicker}
-                onChange={(e) => setETicker(e.target.value)}
-                placeholder="e.g. VAS"
-                className={inputClass}
-                required
-              />
-            </FieldLabel>
-            <div className="sm:col-span-2">
-              <FieldLabel label="ETF Name">
-                <input
-                  type="text"
-                  value={eName}
-                  onChange={(e) => setEName(e.target.value)}
-                  placeholder="e.g. Broad Index ETF"
-                  className={inputClass}
-                  required
-                />
+            <div className="col-span-2">
+              <FieldLabel label="Start date">
+                <input className={inputClass} type="date" value={plan.firstPurchaseDate}
+                  onChange={e => update({ firstPurchaseDate: e.target.value })} />
               </FieldLabel>
             </div>
           </div>
+          <div className="mt-4 flex justify-between border-t border-slate-200 pt-3 text-sm dark:border-slate-700">
+            Annual contributions <strong>{fmt(plan.amountInvestedPerYear, 2)}</strong>
+          </div>
+        </Card>
+      </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <FieldLabel label="Target Share (%)">
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.5"
-                value={eShare}
-                onChange={(e) => setEShare(e.target.value)}
-                className={`${inputClass} tabular-nums`}
-                required
-              />
+      <Card padding={false}>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+          <h2>Holdings and investment mix</h2>
+        </div>
+        {mismatch && <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 px-5 py-2 text-sm text-amber-900">
+          <span>{m.etfTotalTargetSharePct.toFixed(2)}% allocated. The projection uses {fmt(m.etfTotalAmountPerPurchase, 2)} of the scheduled {fmt(contribution, 2)}.</span>
+          <Button variant="secondary" size="sm" onClick={normalise}>Adjust to 100%</Button>
+        </div>}
+        {positions.length ? (
+          <div className="overflow-x-auto">
+            <table className="ledger positions">
+              <thead><tr><th>Investment</th><th>Cost basis</th><th>Today</th><th>Current mix</th><th>New money</th><th>Per contribution</th><th>Net return</th><th>Year {last.year}</th></tr></thead>
+              <tbody>
+                {positions.map(position => {
+                  const { holding: h, target: t } = position;
+                  const value = h?.currentValue ?? h?.costBasis ?? 0;
+                  const computed = m.computedEtfs.find(e => e.id === t?.id);
+                  return <tr key={h?.id ?? t?.id}>
+                    <td><button className="link" onClick={() => setEditing(position)}>{h?.name ?? t?.name}</button>
+                      <div className="caption">{[h?.symbol ?? t?.ticker, h?.type].filter(Boolean).join(' · ')}</div>
+                    </td>
+                    <td>{h ? fmt(h.costBasis, 2) : '—'}</td>
+                    <td>{fmt(value, 2)}{h && h.currentValue === undefined && <div className="caption">At cost</div>}</td>
+                    <td>{formatPercent(m.portfolioValue ? value / m.portfolioValue : 0)}</td>
+                    <td>
+                      {t ? <label className="inline-flex items-center gap-1">
+                        <NumberField aria-label={`New money for ${t.name} (%)`} min={0} max={100} step="0.01"
+                          className="w-16 rounded border bg-white px-1.5 py-1 text-right dark:bg-slate-800"
+                          value={t.targetSharePct}
+                          onChange={event => {
+                            const targetSharePct = Math.min(100, Math.max(0, Number(event.target.value)));
+                            onUpdateState(prev => ({
+                              ...prev,
+                              etfTargets: prev.etfTargets.map(item => item.id === t.id ? { ...item, targetSharePct } : item),
+                            }));
+                          }} />%
+                      </label> : <button className="link" onClick={() => setEditing(position)}>Set share</button>}
+                    </td>
+                    <td>{fmt(computed?.amountPerPurchase ?? 0, 2)}</td>
+                    <td>{formatPercent(computed?.expectedReturnAfterFeesDecimal ?? 0, 2)}</td>
+                    <td>{fmt(t ? last.etfValues[t.id] : value)}</td>
+                  </tr>;
+                })}
+                {m.unitemisedInvestments > 0 && <tr>
+                  <td>Other balance sheet investments</td><td>—</td><td>{fmt(m.unitemisedInvestments, 2)}</td>
+                  <td>{formatPercent(m.unitemisedInvestments / m.portfolioValue)}</td><td>0%</td><td>—</td><td>0%</td><td>{fmt(m.unitemisedInvestments)}</td>
+                </tr>}
+              </tbody>
+              <tfoot><tr><td>Total</td><td>{fmt(m.currentHoldingsCostBasis, 2)}</td><td>{fmt(m.portfolioValue, 2)}</td>
+                <td>{m.portfolioValue > 0 ? '100%' : '—'}</td><td>{Number(m.etfTotalTargetSharePct.toFixed(2))}%</td>
+                <td>{fmt(m.etfTotalAmountPerPurchase, 2)}</td><td>—</td><td>{fmt(last.etfTotal)}</td></tr></tfoot>
+            </table>
+          </div>
+        ) : <div className="border-y border-slate-200 px-5 py-6 text-sm dark:border-slate-700">
+          <button className="link" onClick={() => setEditing({})}>Add your first investment</button>
+        </div>}
+        {m.totalInvestmentsAsset > 0 && (
+          <p className="px-5 py-3 text-xs leading-5 text-slate-500 dark:text-slate-400">
+            Balance sheet investments total {fmt(m.totalInvestmentsAsset)}. Listed holdings total {fmt(m.currentHoldingsValue)}. The portfolio uses the higher value to avoid double counting.
+          </p>
+        )}
+      </Card>
+      {editing && <Modal open title={editing.holding || editing.target ? 'Edit investment' : 'Add investment'}
+        onClose={() => setEditing(null)} maxWidth="max-w-xl">
+        <form onSubmit={save} className="space-y-5">
+          <FieldLabel label="Investment name">
+            <input name="name" required pattern=".*\S.*" className={inputClass} defaultValue={editing.holding?.name ?? editing.target?.name} />
+          </FieldLabel>
+          <div className="grid grid-cols-2 gap-3">
+            <FieldLabel label="Symbol (optional)">
+              <input name="symbol" className={inputClass} defaultValue={editing.holding?.symbol ?? editing.target?.ticker} />
             </FieldLabel>
-            <FieldLabel label="Management Fee (%)">
-              <input
-                type="number"
-                min="0"
-                max="5"
-                step="0.01"
-                value={eFee}
-                onChange={(e) => setEFee(e.target.value)}
-                className={`${inputClass} tabular-nums`}
-                required
-              />
-            </FieldLabel>
-            <FieldLabel label="Expected Return (%)">
-              <input
-                type="number"
-                min="-20"
-                max="30"
-                step="0.1"
-                value={eReturn}
-                onChange={(e) => setEReturn(e.target.value)}
-                className={`${inputClass} tabular-nums`}
-                required
-              />
+            <FieldLabel label="Type">
+              <select name="type" className={inputClass} defaultValue={editing.holding?.type ?? 'Other'}>
+                {types.map(type => <option key={type}>{type}</option>)}
+              </select>
             </FieldLabel>
           </div>
-
-          <FieldLabel label="Chart color">
-            <div className="flex flex-wrap gap-2">
-              {CHART_PALETTE.map((col) => (
-                <button
-                  key={col}
-                  type="button"
-                  onClick={() => setEColor(col)}
-                  className={`h-7 w-7 cursor-pointer rounded-full transition-transform ${
-                    eColor === col ? 'scale-110 ring-2 ring-slate-900 ring-offset-2 dark:ring-white' : ''
-                  }`}
-                  style={{ backgroundColor: col }}
-                  aria-label={`Select color ${col}`}
-                />
-              ))}
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold">Current holding</legend>
+            <div className="grid grid-cols-2 gap-3">
+              <FieldLabel label={`Cost basis (${symbol})`}><input className={inputClass} type="number" name="cost" min="0" step="0.01" defaultValue={editing.holding?.costBasis} /></FieldLabel>
+              <FieldLabel label={`Current value (${symbol})`}><input className={inputClass} type="number" name="value" min="0" step="0.01" defaultValue={editing.holding?.currentValue} /></FieldLabel>
             </div>
-          </FieldLabel>
-
-          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
-            <Button type="button" variant="secondary" onClick={() => setEtfModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit">{editingEtf ? 'Save' : 'Add ETF'}</Button>
+          </fieldset>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold">Investment mix</legend>
+            {editing.target && <p className="caption">Edit the new money percentage directly in the table.</p>}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <FieldLabel label="New money (%)"><input className={inputClass} type="number" name="weight" min="0" max="100" step="0.01"
+                readOnly={Boolean(editing.target)} title={editing.target ? "Edit in the investment mix table" : undefined}
+                defaultValue={editing.target?.targetSharePct ?? (editing.holding ? 0 : Math.max(0, Number((100 - m.etfTotalTargetSharePct).toFixed(2))))} /></FieldLabel>
+              <FieldLabel label="Gross return (% p.a.)"><input className={inputClass} type="number" name="return" min="-90" max="100" step="0.01" defaultValue={editing.target?.expectedReturnBeforeFeesPct ?? 0} /></FieldLabel>
+              <FieldLabel label="Annual fee (%)"><input className={inputClass} type="number" name="fee" min="0" max="9" step="0.01" defaultValue={editing.target?.managementFeePct ?? 0} /></FieldLabel>
+            </div>
+          </fieldset>
+          <div className="flex gap-2 border-t border-slate-200 pt-4 dark:border-slate-700">
+            {(editing.target || editing.holding) && <button type="button" className="text-rose-600" aria-label="Delete investment" onClick={() => remove(editing)}><Trash2 size={17} /></button>}
+            <Button type="button" className="ml-auto" variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
+            <Button type="submit">Save investment</Button>
           </div>
         </form>
-      </Modal>
+      </Modal>}
     </div>
   );
 }

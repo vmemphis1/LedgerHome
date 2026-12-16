@@ -1,3 +1,4 @@
+import { cleanWorkbook } from '../data/periods';
 import type { HouseholdState } from '../types/finance';
 
 const STORAGE_KEY = 'ledgerhome_app_state_v1';
@@ -23,7 +24,7 @@ export function loadPersistedStore(): PersistedAppStore {
         ? parsed.activeWorkspaceId
         : parsed.workspaces[0]?.id ?? null;
     return {
-      workspaces: parsed.workspaces,
+      workspaces: parsed.workspaces.map(cleanWorkbook),
       activeWorkspaceId: validActive,
     };
   } catch {
@@ -31,11 +32,12 @@ export function loadPersistedStore(): PersistedAppStore {
   }
 }
 
-export function savePersistedStore(store: PersistedAppStore): void {
+export function savePersistedStore(store: PersistedAppStore): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    return true;
   } catch {
-    // Ignore storage quota errors gracefully
+    return false;
   }
 }
 

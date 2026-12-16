@@ -1,3 +1,4 @@
+import { taxPeriod } from './periods';
 import type { HouseholdState, RatesConfig } from '../types/finance';
 
 export const MEMBER_PALETTE = [
@@ -29,14 +30,18 @@ export const DEFAULT_SPENDING_CATEGORIES = [
   'Utilities',
   'Phone and internet',
   'Health',
-  'Work registrations',
+  'Education',
+  'Family and care',
+  'Insurance',
+  'Leisure',
+  'Other',
   'Subscriptions',
 ];
 
 export const DEFAULT_DEDUCTION_CATEGORIES = [
   'Professional Registrations',
   'Union fees',
-  'Work Software & AI',
+  'Software and subscriptions',
   'Home Office',
   'Tools & Equipment',
   'Self-Education',
@@ -67,10 +72,7 @@ export function createDefaultRates2026_27(): RatesConfig {
     superGuaranteeRate: 0.12,
     concessionalSuperCap: 32500,
     superContributionsTaxRate: 0.15,
-    depositGuaranteeLimitPerPerson: 250000,
     superUnusedCapBalanceLimit: 500000,
-    standardWorkDeductionFloor: 1000,
-    useStandardWorkDeductionFloor: true,
     mlsFamilyTiers: [
       { id: 'mls_f_1', threshold: 0, rate: 0 },
       { id: 'mls_f_2', threshold: 210000, rate: 0.01 },
@@ -89,7 +91,6 @@ export function createDefaultRates2026_27(): RatesConfig {
       superGuarantee: 'https://www.ato.gov.au/rates/key-superannuation-rates-and-thresholds/?page=7',
       concessionalCap: 'https://www.ato.gov.au/rates/key-superannuation-rates-and-thresholds/?page=2',
       superTax: 'ATO standard rate on concessional contributions (15%).',
-      depositGuarantee: 'https://www.apra.gov.au/financial-claims-scheme-fcs',
       unusedCapLimit: 'ATO carry-forward concessional contributions threshold.',
       mls: 'https://www.ato.gov.au/individuals-and-families/medicare-and-private-health-insurance/medicare-levy-surcharge/medicare-levy-surcharge-income-thresholds-and-rates',
     },
@@ -100,7 +101,7 @@ export function createDefaultRates2026_27(): RatesConfig {
  * Creates a completely clean, blank household state for starting from scratch.
  */
 export function createBlankHousehold(
-  name = 'My Household 2026–27',
+  name = 'My finances',
   initialMembers?: Array<{ name: string; salaryYearly?: number }>
 ): HouseholdState {
   const now = new Date().toISOString();
@@ -112,14 +113,13 @@ export function createBlankHousehold(
     name,
     createdAt: now,
     updatedAt: now,
-    rates: createDefaultRates2026_27(),
+    rates: { ...createDefaultRates2026_27(), ...taxPeriod() },
     members: membersInput.map((m, idx) => ({
       id: uid('mem'),
       name: m.name.trim() || `Person ${idx + 1}`,
       color: MEMBER_PALETTE[idx % MEMBER_PALETTE.length],
       salaryYearly: m.salaryYearly ?? 0,
       savingsInterestSharePct: equalShare,
-      otherDeductions: 0,
       extraSuperMode: 'custom',
       customExtraSuper: 0,
       hasPrivateHospitalCover: false,
@@ -135,7 +135,6 @@ export function createBlankHousehold(
     bankAllocations: [],
     balanceSheetSettings: {
       savingsInterestRate: 0.05,
-      deductLumpSumFromInterest: true,
       emergencyFundMonths: 6,
     },
     currentHoldings: [],
@@ -143,11 +142,9 @@ export function createBlankHousehold(
     portfolioPlan: {
       amountInvestedPerYear: 0,
       brokeragePerTrade: 0,
-      firstPurchaseDate: '2027-01-10',
+      firstPurchaseDate: new Date().toLocaleDateString('sv-SE'),
       purchasesPerYear: 12,
-      lumpSumAtStart: 0,
       projectionYears: 10,
-      useHoldingsSumForCurrentValue: false,
     },
   };
 }

@@ -3,7 +3,6 @@ import {
   addMonthsMinusOneDay,
   calculateIncomeTax,
   computeHouseholdMetrics,
-  computeLumpSumForegoneDays,
   computeTaxBrackets,
   futureValueAnnuity,
 } from './calculations';
@@ -24,14 +23,6 @@ describe('Financial Calculation Engine', () => {
     expect(Math.round(calculateIncomeTax(200000, brackets).tax)).toBe(55870);
   });
 
-  it('computes lump sum foregone interest days inclusive within financial year', () => {
-    // 10 Jan 2027 to 30 Jun 2027 inclusive = 172 days
-    expect(computeLumpSumForegoneDays('2027-01-10', '2026-07-01', '2027-06-30')).toBe(172);
-    // Purchase after FY end = 0 days
-    expect(computeLumpSumForegoneDays('2027-07-15', '2026-07-01', '2027-06-30')).toBe(0);
-    // Purchase before FY start clamps to 365 days
-    expect(computeLumpSumForegoneDays('2026-01-01', '2026-07-01', '2027-06-30')).toBe(365);
-  });
 
   it('computes EDATE minus 1 day accurately across leap and non-leap years', () => {
     expect(addMonthsMinusOneDay('2027-01-10', 12)).toBe('2028-01-09');
@@ -49,6 +40,7 @@ describe('Financial Calculation Engine', () => {
   it('verifies full end-to-end two-person household calculations', () => {
     const fixture: HouseholdState = {
       ...createBlankHousehold('Test Household'),
+      rates: createDefaultRates2026_27(),
       members: [
         {
           id: 'p1',
@@ -56,7 +48,6 @@ describe('Financial Calculation Engine', () => {
           color: '#0F766E',
           salaryYearly: 80000,
           savingsInterestSharePct: 50,
-          otherDeductions: 0,
           extraSuperMode: 'auto_cap',
           customExtraSuper: 0,
           hasPrivateHospitalCover: true,
@@ -68,7 +59,6 @@ describe('Financial Calculation Engine', () => {
           color: '#4F46E5',
           salaryYearly: 100000,
           savingsInterestSharePct: 50,
-          otherDeductions: 0,
           extraSuperMode: 'auto_cap',
           customExtraSuper: 0,
           hasPrivateHospitalCover: true,
@@ -133,7 +123,6 @@ describe('Financial Calculation Engine', () => {
       liabilities: [{ id: 'l1', name: 'Credit Card', category: 'Credit Card', owner: 'Joint', value: 5000 }],
       balanceSheetSettings: {
         savingsInterestRate: 0.05,
-        deductLumpSumFromInterest: true,
         emergencyFundMonths: 6,
       },
       etfTargets: [
@@ -145,40 +134,37 @@ describe('Financial Calculation Engine', () => {
         brokeragePerTrade: 0,
         firstPurchaseDate: '2027-01-01',
         purchasesPerYear: 12,
-        lumpSumAtStart: 50000,
         projectionYears: 10,
-        useHoldingsSumForCurrentValue: false,
       },
     };
 
     const m = computeHouseholdMetrics(fixture);
 
-    expect(m.lumpSumForegoneDays).toBe(181);
-    expect(Math.round(m.savingsInterestYearly)).toBe(8760);
-    expect(Math.round(m.totalIncomeYearly)).toBe(188760);
+    expect(Math.round(m.savingsInterestYearly)).toBe(10000);
+    expect(Math.round(m.totalIncomeYearly)).toBe(190000);
     expect(Math.round(m.totalSpendingYearly)).toBe(37800);
     expect(Math.round(m.spendingPerFortnight)).toBe(1454);
 
-    expect(Math.round(m.memberTax[0].workRelatedDeductions)).toBe(1600);
+    expect(Math.round(m.memberTax[0].workRelatedDeductions)).toBe(1000);
     expect(Math.round(m.memberTax[1].workRelatedDeductions)).toBe(1200);
     expect(Math.round(m.memberTax[0].extraSuperContributions)).toBe(22900);
     expect(Math.round(m.memberTax[1].extraSuperContributions)).toBe(20500);
-    expect(Math.round(m.memberTax[0].taxableIncome)).toBe(59880);
-    expect(Math.round(m.memberTax[1].taxableIncome)).toBe(82680);
-    expect(Math.round(m.householdTotalPersonalTax)).toBe(26659);
+    expect(Math.round(m.memberTax[0].taxableIncome)).toBe(61100);
+    expect(Math.round(m.memberTax[1].taxableIncome)).toBe(83300);
+    expect(Math.round(m.householdTotalPersonalTax)).toBe(27248);
     expect(Math.round(m.householdTaxOnSuper)).toBe(6510);
     expect(Math.round(m.householdNetExtraSuper)).toBe(36890);
-    expect(Math.round(m.householdTakeHomeIncome)).toBe(118701);
-    expect(Math.round(m.surplusPerYear)).toBe(80901);
+    expect(Math.round(m.householdTakeHomeIncome)).toBe(119352);
+    expect(Math.round(m.surplusPerYear)).toBe(81552);
 
     expect(Math.round(m.netWorth)).toBe(320000);
     expect(Math.round(m.emergencyFundTarget)).toBe(18900);
-    expect(Math.round(m.cashLeftAboveEmergencyFund)).toBe(131100);
+    expect(Math.round(m.cashLeftAboveEmergencyFund)).toBe(181100);
     expect(m.afterTaxInterestRate).toBeCloseTo(0.034, 4);
 
     expect(m.projection).toHaveLength(11);
-    expect(m.projection[10].totalPaidIn).toBe(170000);
-    expect(m.projection[10].etfTotal).toBeGreaterThan(170000);
+    expect(m.projection[10].totalPaidIn).toBe(120000);
+    expect(m.projection[10].etfTotal).toBeGreaterThan(120000);
     expect(m.projection[10].growth).toBeGreaterThan(0);
   });
 
@@ -204,5 +190,67 @@ describe('Financial Calculation Engine', () => {
     // Taxable = 130000 - 1000 = 129000 -> exceeds 123000 single tier (1.25%)
     expect(m.householdSurchargeRate).toBe(0.0125);
     expect(Math.round(m.householdMedicareLevySurcharge)).toBe(Math.round(129000 * 0.0125));
+  });
+});
+
+describe('Investment plan', () => {
+  it('projects current holdings, recurring purchases and fees without counting holdings twice', () => {
+    const state = createBlankHousehold();
+    state.currentHoldings = [
+      { id: 'a', name: 'Shares', symbol: '', type: 'Other', costBasis: 800, currentValue: 1000 },
+      { id: 'b', name: 'Bonds', symbol: '', type: 'Other', costBasis: 500 },
+    ];
+    state.assets = [{ id: 'summary', category: 'Investments', name: 'Portfolio', owner: 'Joint', value: 1700 }];
+    state.etfTargets = [{
+      id: 't', holdingId: 'a', name: 'Shares', ticker: '', targetSharePct: 100,
+      managementFeePct: 1, expectedReturnBeforeFeesPct: 6,
+    }];
+    state.portfolioPlan = {
+      ...state.portfolioPlan, purchasesPerYear: 1, amountInvestedPerYear: 100, brokeragePerTrade: 2,
+    };
+    const m = computeHouseholdMetrics(state);
+    expect(m.currentHoldingsGainLoss).toBe(200);
+    expect(m.netWorth).toBe(1700);
+    expect(m.unitemisedInvestments).toBe(200);
+    expect(m.projection[0].etfTotal).toBe(1700);
+    expect(m.projection[1].etfValues.t).toBeCloseTo(1148);
+    expect(m.projection[1].etfTotal).toBeCloseTo(1848);
+    expect(m.projection[1].growth).toBeCloseTo(48);
+    expect(m.projection[2].totalPaidIn).toBe(200);
+    expect(m.projection[2].etfTotal).toBeCloseTo(1148 * 1.05 + 98 + 700);
+
+    state.assets = [];
+    state.portfolioPlan.amountInvestedPerYear = 0;
+    const holdingsOnly = computeHouseholdMetrics(state);
+    expect(holdingsOnly.netWorth).toBe(1500);
+    expect(holdingsOnly.projection[1].etfTotal).toBeCloseTo(1550);
+  });
+});
+
+describe('Deductions linked to Tax & Super', () => {
+  it('applies one minimum per person after percentages, assignments and year filtering', () => {
+    const state = createBlankHousehold('Home', [
+      { name: 'Alex', salaryYearly: 50000 }, { name: 'Sam', salaryYearly: 60000 }, { name: 'Jo' },
+    ]);
+    const [alex, sam] = state.members;
+    const item = {
+      id: 'a', date: '', financialYear: state.rates.financialYear, personId: alex.id,
+      supplier: '', description: 'Fees', category: 'Union fees', amount: 1500,
+      deductiblePct: 50, receiptSource: '',
+    };
+    state.taxDeductions = [
+      item,
+      { ...item, id: 'b', personId: sam.id, amount: 2501 },
+      { ...item, id: 'c', personId: '', amount: 6000 },
+      { ...item, id: 'd', financialYear: '2000–01', amount: 9000 },
+    ];
+    const result = computeHouseholdMetrics(state);
+    expect(result.memberTax.map(m => m.itemisedDeductions)).toEqual([750, 1250.5, 0]);
+    expect(result.memberTax.map(m => m.workRelatedDeductions)).toEqual([1000, 1250.5, 1000]);
+    expect(result.memberTax.map(m => m.taxableIncome)).toEqual([49000, 58749.5, 0]);
+    expect(result.householdDeductions).toBe(3250.5);
+    expect(result.unallocatedDeductions).toBe(3000);
+    item.amount = 2200;
+    expect(computeHouseholdMetrics(state).memberTax[0].taxableIncome).toBe(48900);
   });
 });

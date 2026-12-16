@@ -1,3 +1,4 @@
+import { cleanWorkbook } from '../data/periods';
 import * as XLSX from 'xlsx';
 import type {
   AssetCategory,
@@ -85,7 +86,7 @@ export function parseHouseholdJson(jsonText: string): HouseholdState {
   const base = createBlankHousehold(parsed.name || 'Imported Household');
   const now = new Date().toISOString();
 
-  return {
+  return cleanWorkbook({
     ...base,
     ...parsed,
     id: uid('hh'),
@@ -120,7 +121,7 @@ export function parseHouseholdJson(jsonText: string): HouseholdState {
       ...base.portfolioPlan,
       ...(parsed.portfolioPlan ?? {}),
     },
-  };
+  });
 }
 
 /**
@@ -185,8 +186,7 @@ export function buildHouseholdWorkbook(state: HouseholdState): XLSX.WorkBook {
     ['Salary', ...m.memberTax.map((mt) => mt.salary), m.totalSalariesYearly],
     ['Share of savings interest', ...m.memberTax.map((mt) => mt.savingsInterestShare), 1],
     ['Interest from savings', ...m.memberTax.map((mt) => Math.round(mt.savingsInterest)), Math.round(m.savingsInterestYearly)],
-    ['Work-related deductions', ...m.memberTax.map((mt) => Math.round(mt.workRelatedDeductions)), Math.round(m.memberTax.reduce((s, x) => s + x.workRelatedDeductions, 0))],
-    ['Other deductions (not itemised)', ...m.memberTax.map((mt) => Math.round(mt.otherDeductions)), Math.round(m.memberTax.reduce((s, x) => s + x.otherDeductions, 0))],
+    ['Deductions', ...m.memberTax.map(mt => mt.workRelatedDeductions), m.householdDeductions],
     ['Extra super contributions', ...m.memberTax.map((mt) => Math.round(mt.extraSuperContributions)), Math.round(m.householdExtraSuper)],
     ['Private hospital cover', ...m.memberTax.map((mt) => (mt.hasPrivateHospitalCover ? 'Yes' : 'No')), ''],
     ['Hospital cover premium per year', ...m.memberTax.map((mt) => Math.round(mt.hospitalCoverPremium)), Math.round(m.memberTax.reduce((s, x) => s + x.hospitalCoverPremium, 0))],
@@ -211,21 +211,25 @@ export function buildHouseholdWorkbook(state: HouseholdState): XLSX.WorkBook {
 
   // 4. Tax Deductions
   const memberNameMap = new Map(state.members.map((mem) => [mem.id, mem.name]));
+  const spending = new Map(state.spendingItems.map(item => [item.id, item.monthlyAmount * 12]));
   const dedRows: unknown[][] = [
-    ['Date', 'Financial Year', 'Person', 'Supplier', 'Description', 'Category', 'Amount (AUD)', 'Deductible %', 'Claimable Amount', 'Receipt / Source', 'Notes'],
-    ...state.taxDeductions.map((d) => [
-      d.date,
-      d.financialYear,
-      memberNameMap.get(d.personId) ?? '',
-      d.supplier,
-      d.description,
-      d.category,
-      d.amount,
-      d.deductiblePct / 100,
-      Number(((d.amount * d.deductiblePct) / 100).toFixed(2)),
-      d.receiptSource,
-      d.notes ?? '',
-    ]),
+    ['Date', 'Financial Year', 'Person', 'Supplier', 'Description', 'Category', `Amount (${state.rates.currency})`, 'Deductible %', 'Claimable Amount', 'Receipt / Source', 'Notes'],
+    ...state.taxDeductions.map((d) => {
+      const amount = d.isEstimate && d.linkedSpendingId ? spending.get(d.linkedSpendingId) ?? d.amount : d.amount;
+      return [
+        d.date,
+        d.financialYear,
+        memberNameMap.get(d.personId) ?? '',
+        d.supplier,
+        d.description,
+        d.category,
+        amount,
+        d.deductiblePct / 100,
+        Number(((amount * d.deductiblePct) / 100).toFixed(2)),
+        d.receiptSource,
+        d.notes ?? '',
+      ];
+    }),
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dedRows), 'Tax Deductions');
 
@@ -236,6 +240,7 @@ export function buildHouseholdWorkbook(state: HouseholdState): XLSX.WorkBook {
     ['Item', 'Owner', 'Value', 'Category'],
     ['Assets'],
     ...state.assets.map((a) => [a.name, memberNameMap.get(a.owner) ?? a.owner, a.value, a.category]),
+    ...(m.portfolioValue > m.totalInvestmentsAsset ? [['Portfolio adjustment', '', m.portfolioValue - m.totalInvestmentsAsset, 'Linked holdings']] : []),
     ['Total assets', '', m.totalAssets],
     [],
     ['Liabilities'],
@@ -252,33 +257,33 @@ export function buildHouseholdWorkbook(state: HouseholdState): XLSX.WorkBook {
     ['Emergency fund', '', Math.round(m.emergencyFundTarget)],
     [],
     ['Cash by bank'],
-    ['Bank', 'Owner', 'Amount', 'Guaranteed', 'Not guaranteed'],
-    ...m.bankAllocations.map((b) => [b.bankName, memberNameMap.get(b.owner) ?? b.owner, b.amount, b.guaranteed, b.notGuaranteed]),
-    ['Total', '', m.totalBankAllocated, m.totalGuaranteedCash, m.totalNotGuaranteedCash],
+    ['Bank', 'Owner', 'Amount'],
+    ...m.bankAllocations.map((b) => [b.bankName, memberNameMap.get(b.owner) ?? b.owner, b.amount]),
+    ['Total', '', m.totalBankAllocated],
     ['Cash not yet split by bank', '', m.cashNotYetSplitByBank],
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(bsRows), 'Balance Sheet');
 
   // 6. Portfolio
   const portRows: unknown[][] = [
-    ['Investment portfolio and monthly ETF plan'],
+    ['Investment plan and holdings'],
     [],
     ['Plan inputs'],
+    ['Projection years', state.portfolioPlan.projectionYears],
     ['Input', 'Value'],
     ['Total value of current holdings', m.currentHoldingsValue],
     ['Amount invested per year', state.portfolioPlan.amountInvestedPerYear],
     ['Brokerage per trade', state.portfolioPlan.brokeragePerTrade],
     ['First purchase date', state.portfolioPlan.firstPurchaseDate],
     ['Purchases per year', state.portfolioPlan.purchasesPerYear],
-    ['Lump sum invested at start', state.portfolioPlan.lumpSumAtStart],
     [],
     ['Current holdings'],
-    ['Holding', 'Symbol', 'Type', 'Share of amount paid', 'Cost basis'],
-    ...m.computedHoldings.map((h) => [h.name, h.symbol, h.type, h.shareOfCostBasis, h.costBasis]),
-    ['Total', '', '', 1, m.currentHoldingsCostBasis],
+    ['Holding', 'Symbol', 'Type', 'Share of amount paid', 'Cost basis', 'Current value'],
+    ...m.computedHoldings.map((h) => [h.name, h.symbol, h.type, h.shareOfCostBasis, h.costBasis, h.currentValue ?? '']),
+    ['Total', '', '', 1, m.currentHoldingsCostBasis, m.currentHoldingsValue],
     [],
-    ['ETF purchases'],
-    ['ETF', 'Name', 'Target share', 'Amount per purchase', 'Brokerage', 'Invested after brokerage', 'Management fee', 'Expected return before fees', 'Expected return after fees', 'Growth rate per purchase period', 'Lump sum split'],
+    ['Planned investments'],
+    ['Symbol', 'Name', 'Target share', 'Amount per purchase', 'Brokerage', 'Invested after brokerage', 'Management fee', 'Expected return before fees', 'Expected return after fees', 'Growth rate per purchase period', 'Holding number'],
     ...m.computedEtfs.map((e) => [
       e.ticker,
       e.name,
@@ -290,20 +295,20 @@ export function buildHouseholdWorkbook(state: HouseholdState): XLSX.WorkBook {
       e.expectedReturnBeforeFeesDecimal,
       e.expectedReturnAfterFeesDecimal,
       e.growthRatePerPurchasePeriod,
-      e.lumpSumSplit,
+      e.holdingId ? state.currentHoldings.findIndex(h => h.id === e.holdingId) + 1 : '',
     ]),
     [],
-    ['Ten-year projection'],
-    ['Year', 'Year ending', 'Paid in during year', ...m.computedEtfs.map((e) => e.ticker), 'ETF total', 'Total paid in', 'Growth', 'ETF share of all investments'],
+    ['Investment projection'],
+    ['Year', 'Year ending', 'Paid in during year', ...m.computedEtfs.map((e) => e.ticker || e.name), 'Other holdings', 'Portfolio value', 'Contributions', 'Growth'],
     ...m.projection.map((row) => [
       row.year,
       row.yearEnding,
       Math.round(row.paidInDuringYear),
       ...m.computedEtfs.map((e) => Math.round(row.etfValues[e.id] ?? 0)),
+      m.unplannedValue,
       Math.round(row.etfTotal),
       Math.round(row.totalPaidIn),
       Math.round(row.growth),
-      row.etfShareOfAllInvestments,
     ]),
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(portRows), 'Portfolio');
@@ -322,7 +327,6 @@ export function buildHouseholdWorkbook(state: HouseholdState): XLSX.WorkBook {
     ['Super guarantee', state.rates.superGuaranteeRate],
     ['Concessional super cap', state.rates.concessionalSuperCap],
     ['Tax on super contributions', state.rates.superContributionsTaxRate],
-    ['Government deposit guarantee per person per bank', state.rates.depositGuaranteeLimitPerPerson],
     ['Super balance limit for using unused cap', state.rates.superUnusedCapBalanceLimit],
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(ratesRows), 'Rates');
@@ -397,7 +401,6 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
         else if (c0.includes('super guarantee')) state.rates.superGuaranteeRate = val;
         else if (c0.includes('concessional super cap')) state.rates.concessionalSuperCap = val;
         else if (c0.includes('tax on super')) state.rates.superContributionsTaxRate = val;
-        else if (c0.includes('deposit guarantee')) state.rates.depositGuaranteeLimitPerPerson = val;
         else if (c0.includes('unused cap')) state.rates.superUnusedCapBalanceLimit = val;
       } else if (section === 'mls' && (row[0] !== '' || row[1] !== '')) {
         parsedMlsFamily.push({
@@ -432,7 +435,6 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
           color: MEMBER_PALETTE[memberCols.length % MEMBER_PALETTE.length],
           salaryYearly: 0,
           savingsInterestSharePct: 50,
-          otherDeductions: 0,
           extraSuperMode: 'auto_cap',
           customExtraSuper: 0,
           hasPrivateHospitalCover: false,
@@ -555,7 +557,7 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
     const deductions: TaxDeductionItem[] = [];
     for (let r = 1; r < dedRows.length; r++) {
       const row = dedRows[r];
-      const fy = strCell(row[1]);
+      const fy = strCell(row[1]).replace(/^(\d{4})-(\d{2})$/, '$1–$2');
       const supplier = strCell(row[3]);
       const desc = strCell(row[4]);
       const amt = parseNum(row[6]);
@@ -566,7 +568,7 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
       const category = strCell(row[5]) || 'Other';
       dedCats.add(category);
       const rawPct = parseNum(row[7]);
-      const deductiblePct = rawPct === 0 ? 100 : rawPct <= 1 ? rawPct * 100 : rawPct;
+      const deductiblePct = strCell(row[7]) === '' ? 100 : rawPct <= 1 ? rawPct * 100 : rawPct;
 
       deductions.push({
         id: uid('ded'),
@@ -619,6 +621,7 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
         c0Lower === 'item' ||
         c0Lower === 'bank' ||
         c0Lower.startsWith('total') ||
+        strCell(row[3]) === 'Linked holdings' ||
         c0Lower === 'net worth' ||
         c0Lower.includes('not yet split')
       ) {
@@ -692,6 +695,7 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
     let section: 'none' | 'inputs' | 'holdings' | 'etfs' | 'projection' = 'none';
     const holdings: CurrentHolding[] = [];
     const etfs: EtfTarget[] = [];
+    const hasLinks = portRows.some(row => row[10] === 'Holding number');
 
     for (const row of portRows) {
       const c0 = strCell(row[0]);
@@ -704,8 +708,12 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
         section = 'holdings';
         continue;
       }
-      if (c0Lower === 'etf purchases') {
+      if (c0Lower === 'etf purchases' || c0Lower === 'planned investments') {
         section = 'etfs';
+        continue;
+      }
+      if (section === 'inputs' && c0Lower === 'projection years') {
+        state.portfolioPlan.projectionYears = Math.min(40, Math.max(1, Math.round(parseNum(row[1]))));
         continue;
       }
       if (c0Lower.includes('projection')) {
@@ -713,10 +721,10 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
         continue;
       }
       if (
-        !c0 ||
+        (!c0 && !(section === 'etfs' && strCell(row[1]))) ||
         c0Lower === 'input' ||
         c0Lower === 'holding' ||
-        c0Lower === 'etf' ||
+        (c0Lower === 'etf' || c0Lower === 'symbol') && strCell(row[1]) === 'Name' ||
         c0Lower === 'total' ||
         c0Lower.startsWith('current value') ||
         c0Lower.startsWith('gain or loss')
@@ -731,7 +739,6 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
           const dt = parseExcelDate(row[1]);
           if (dt) state.portfolioPlan.firstPurchaseDate = dt;
         } else if (c0Lower.includes('purchases per year')) state.portfolioPlan.purchasesPerYear = Math.max(1, parseNum(row[1]));
-        else if (c0Lower.includes('lump sum invested')) state.portfolioPlan.lumpSumAtStart = parseNum(row[1]);
       } else if (section === 'holdings') {
         const typeStr = strCell(row[2]);
         const validTypes: HoldingType[] = ['Crypto', 'AU share', 'US share', 'ETF', 'Fixed Interest', 'Other'];
@@ -742,6 +749,7 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
           symbol: strCell(row[1]),
           type: matchedType,
           costBasis: parseNum(row[4]),
+          currentValue: strCell(row[5]) === '' ? undefined : parseNum(row[5]),
         });
       } else if (section === 'etfs') {
         const targetShare = parseNum(row[2]);
@@ -750,6 +758,7 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
         etfs.push({
           id: uid('etf'),
           ticker: c0,
+          holdingId: hasLinks ? holdings[parseNum(row[10]) - 1]?.id ?? '' : undefined,
           name: strCell(row[1]),
           targetSharePct: targetShare <= 1 ? Number((targetShare * 100).toFixed(2)) : targetShare,
           managementFeePct: fee < 1 ? Number((fee * 100).toFixed(4)) : fee,
@@ -763,7 +772,7 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
     state.etfTargets = etfs;
   }
 
-  return state;
+  return cleanWorkbook(state);
 }
 
 /** Backups are small; refusing very large files avoids freezing the tab on a hostile or corrupt workbook. */

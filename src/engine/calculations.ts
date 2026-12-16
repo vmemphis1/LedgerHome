@@ -1,6 +1,4 @@
 import type {
-  BankAggregateComputed,
-  BankAllocationComputed,
   ComputedEtfTarget,
   ComputedHolding,
   ComputedHouseholdMetrics,
@@ -116,28 +114,6 @@ export function addMonthsMinusOneDay(isoStart: string, monthsToAdd: number): str
 }
 
 /**
- * Days inclusive between startDate and endDate, clamped to financial year [fyStart, fyEnd].
- * Matches (DATE(2027,6,30) - Portfolio!B8 + 1) when purchaseDate is inside FY.
- */
-export function computeLumpSumForegoneDays(
-  firstPurchaseDate: string,
-  fyStartDate: string,
-  fyEndDate: string
-): number {
-  const purchase = parseIsoDateUTC(firstPurchaseDate);
-  const fyStart = parseIsoDateUTC(fyStartDate);
-  const fyEnd = parseIsoDateUTC(fyEndDate);
-  if (!purchase || !fyEnd) return 0;
-
-  const effectiveStart = fyStart && purchase < fyStart ? fyStart : purchase;
-  if (effectiveStart > fyEnd) return 0;
-
-  const msPerDay = 86_400_000;
-  const diffDays = Math.round((fyEnd.getTime() - effectiveStart.getTime()) / msPerDay) + 1;
-  return Math.max(0, Math.min(365, diffDays));
-}
-
-/**
  * Ordinary annuity Future Value, matching Excel/Sheets FV(rate, nper, -pmt, 0, 0).
  */
 export function futureValueAnnuity(ratePerPeriod: number, nper: number, paymentPerPeriod: number): number {
@@ -168,60 +144,20 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
     .filter((a) => a.category === 'Investments')
     .reduce((sum, a) => sum + Math.max(0, a.value), 0);
 
-  const totalAssets = state.assets.reduce((sum, a) => sum + Math.max(0, a.value), 0);
+  const currentHoldingsValue = state.currentHoldings.reduce(
+    (sum, h) => sum + Math.max(0, h.currentValue ?? h.costBasis), 0
+  );
+  // The balance sheet can already include some or all of the itemised holdings.
+  const portfolioValue = Math.max(totalInvestmentsAsset, currentHoldingsValue);
+  const unitemisedInvestments = portfolioValue - currentHoldingsValue;
+  const totalAssets = state.assets.reduce((sum, a) => sum + Math.max(0, a.value), 0)
+    + (portfolioValue - totalInvestmentsAsset);
   const totalLiabilities = state.liabilities.reduce((sum, l) => sum + Math.max(0, l.value), 0);
   const netWorth = totalAssets - totalLiabilities;
   const debtToAssetRatio = totalAssets > 0 ? totalLiabilities / totalAssets : 0;
 
-  // Cash by bank & APRA FCS deposit guarantee
-  const fcsLimitPerPerson = Math.max(0, rates.depositGuaranteeLimitPerPerson);
-  const jointMultiplier = Math.max(2, members.length || 2);
-
-  const bankAllocations: BankAllocationComputed[] = state.bankAllocations.map((b) => {
-    const amount = Math.max(0, b.amount);
-    const isJoint = b.owner.toLowerCase() === 'joint';
-    const guaranteeLimit = fcsLimitPerPerson * (isJoint ? 2 : 1);
-    const guaranteed = Math.min(amount, guaranteeLimit);
-    const notGuaranteed = Math.max(0, amount - guaranteed);
-    return {
-      ...b,
-      amount,
-      guaranteeLimit,
-      guaranteed,
-      notGuaranteed,
-    };
-  });
-
-  // Aggregate by bank name for multi-account warning per ADI
-  const bankMap = new Map<string, BankAllocationComputed[]>();
-  for (const alloc of bankAllocations) {
-    const key = alloc.bankName.trim() || 'Unnamed bank';
-    const list = bankMap.get(key) ?? [];
-    list.push(alloc);
-    bankMap.set(key, list);
-  }
-  const bankAggregates: BankAggregateComputed[] = Array.from(bankMap.entries()).map(([bankName, list]) => {
-    const totalAmount = list.reduce((s, x) => s + x.amount, 0);
-    // Max possible FCS per bank across the household = fcsLimit * min(jointMultiplier, max holders)
-    const hasJoint = list.some((x) => x.owner.toLowerCase() === 'joint');
-    const uniqueOwners = new Set(list.map((x) => x.owner));
-    const effectiveHolders = hasJoint ? Math.max(2, Math.min(jointMultiplier, members.length || 2)) : Math.max(1, uniqueOwners.size);
-    const maxBankLimit = fcsLimitPerPerson * effectiveHolders;
-    const totalGuaranteed = Math.min(totalAmount, maxBankLimit);
-    const totalNotGuaranteed = Math.max(0, totalAmount - totalGuaranteed);
-    return {
-      bankName,
-      totalAmount,
-      totalGuaranteed,
-      totalNotGuaranteed,
-      accountCount: list.length,
-      exceedsSingleBankLimit: totalAmount > maxBankLimit,
-    };
-  });
-
+  const bankAllocations = state.bankAllocations.map(b => ({ ...b, amount: Math.max(0, b.amount) }));
   const totalBankAllocated = bankAllocations.reduce((s, b) => s + b.amount, 0);
-  const totalGuaranteedCash = bankAllocations.reduce((s, b) => s + b.guaranteed, 0);
-  const totalNotGuaranteedCash = bankAllocations.reduce((s, b) => s + b.notGuaranteed, 0);
   const cashNotYetSplitByBank = totalCashInBank - totalBankAllocated;
 
   // --- 2. Budget & Spending ---
@@ -261,12 +197,7 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
   const totalSalariesYearly = members.reduce((s, m) => s + Math.max(0, m.salaryYearly), 0);
 
   const savingsRate = Math.max(0, state.balanceSheetSettings.savingsInterestRate);
-  const lumpSum = Math.max(0, state.portfolioPlan.lumpSumAtStart);
-  const lumpSumForegoneDays = state.balanceSheetSettings.deductLumpSumFromInterest
-    ? computeLumpSumForegoneDays(state.portfolioPlan.firstPurchaseDate, rates.fyStartDate, rates.fyEndDate)
-    : 0;
-  const lumpSumForegoneInterest = lumpSum * savingsRate * (lumpSumForegoneDays / 365);
-  const savingsInterestYearly = Math.max(0, totalCashInBank * savingsRate - lumpSumForegoneInterest);
+  const savingsInterestYearly = totalCashInBank * savingsRate;
   const savingsInterestMonthly = savingsInterestYearly / 12;
 
   const customIncomesYearly = state.customIncomes.reduce((s, inc) => s + Math.max(0, inc.monthlyAmount) * 12, 0);
@@ -275,36 +206,23 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
 
   // --- 4. Tax Deductions (filtered by active FY) ---
   const activeFy = rates.financialYear;
-  const memberIds = new Set(members.map((m) => m.id));
-  const deductionsByPerson: Record<string, { total: number; unionFees: number; nonUnion: number }> = {};
-  for (const m of members) {
-    deductionsByPerson[m.id] = { total: 0, unionFees: 0, nonUnion: 0 };
-  }
+  const itemisedByPerson = new Map(members.map(m => [m.id, 0]));
 
   // Helper to resolve linked spending amount dynamically
   const spendingMap = new Map(state.spendingItems.map((s) => [s.id, s]));
 
-  let totalClaimableAllActiveFy = 0;
+  let unallocatedDeductions = 0;
   for (const ded of state.taxDeductions) {
     if (ded.financialYear !== activeFy) continue;
     const linked = ded.linkedSpendingId ? spendingMap.get(ded.linkedSpendingId) : undefined;
     const effectiveAmount = linked && ded.isEstimate ? linked.monthlyAmount * 12 : ded.amount;
     const claimable = Math.max(0, effectiveAmount) * (Math.max(0, Math.min(100, ded.deductiblePct)) / 100);
-    totalClaimableAllActiveFy += claimable;
-
-    if (ded.personId && memberIds.has(ded.personId)) {
-      const bucket = deductionsByPerson[ded.personId];
-      bucket.total += claimable;
-      if (ded.category.trim().toLowerCase() === 'union fees') {
-        bucket.unionFees += claimable;
-      } else {
-        bucket.nonUnion += claimable;
-      }
-    }
+    const current = itemisedByPerson.get(ded.personId);
+    if (current === undefined) unallocatedDeductions += claimable;
+    else itemisedByPerson.set(ded.personId, current + claimable);
   }
 
-  const totalClaimableDeductionsHousehold = Object.values(deductionsByPerson).reduce((s, x) => s + x.total, 0);
-  const unallocatedDeductions = Math.max(0, totalClaimableAllActiveFy - totalClaimableDeductionsHousehold);
+  const totalClaimableDeductionsHousehold = [...itemisedByPerson.values()].reduce((sum, n) => sum + n, 0);
 
   // --- 5. Member Tax & Super Calculations ---
   // Normalize savings interest shares
@@ -319,6 +237,7 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
   }
 
   // Super balances per member from Balance Sheet
+  const memberIds = new Set(members.map(m => m.id));
   const memberSuperBalance = new Map<string, number>();
   for (const asset of state.assets) {
     if (asset.category === 'Super' && memberIds.has(asset.owner)) {
@@ -346,15 +265,9 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
     const salary = Math.max(0, m.salaryYearly);
     const grossIncome = salary + memberSavingsInterest + otherTaxableIncome;
 
-    const dedBucket = deductionsByPerson[m.id] ?? { total: 0, unionFees: 0, nonUnion: 0 };
-    const shouldApplyFloor = rates.useStandardWorkDeductionFloor && salary > 0;
-    const nonUnionEffective = shouldApplyFloor
-      ? Math.max(rates.standardWorkDeductionFloor, dedBucket.nonUnion)
-      : dedBucket.nonUnion;
-    const appliedStandardFloor = shouldApplyFloor && rates.standardWorkDeductionFloor > dedBucket.nonUnion;
-    const workRelatedDeductions = nonUnionEffective + dedBucket.unionFees;
+    const itemisedDeductions = itemisedByPerson.get(m.id) ?? 0;
+    const workRelatedDeductions = Math.max(1000, itemisedDeductions);
 
-    const otherDeductions = Math.max(0, m.otherDeductions);
     const employerSuperGuarantee = salary * rates.superGuaranteeRate;
     const maxExtraConcessionalSuper = Math.max(0, rates.concessionalSuperCap - employerSuperGuarantee);
     const extraSuperContributions =
@@ -367,7 +280,7 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
 
     const taxableIncome = Math.max(
       0,
-      grossIncome - workRelatedDeductions - otherDeductions - extraSuperContributions
+      grossIncome - workRelatedDeductions - extraSuperContributions
     );
     const incomeForSurchargeTest = taxableIncome + extraSuperContributions;
 
@@ -378,11 +291,8 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
       memberSavingsInterest,
       otherTaxableIncome,
       grossIncome,
-      itemisedNonUnionDeductions: dedBucket.nonUnion,
-      itemisedUnionFees: dedBucket.unionFees,
-      appliedStandardFloor,
+      itemisedDeductions,
       workRelatedDeductions,
-      otherDeductions,
       employerSuperGuarantee,
       maxExtraConcessionalSuper,
       extraSuperContributions,
@@ -419,11 +329,8 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
       savingsInterest: p.memberSavingsInterest,
       otherTaxableIncome: p.otherTaxableIncome,
       grossIncome: p.grossIncome,
-      itemisedNonUnionDeductions: p.itemisedNonUnionDeductions,
-      itemisedUnionFees: p.itemisedUnionFees,
-      appliedStandardFloor: p.appliedStandardFloor,
+      itemisedDeductions: p.itemisedDeductions,
       workRelatedDeductions: p.workRelatedDeductions,
-      otherDeductions: p.otherDeductions,
       employerSuperGuarantee: p.employerSuperGuarantee,
       maxExtraConcessionalSuper: p.maxExtraConcessionalSuper,
       extraSuperContributions: p.extraSuperContributions,
@@ -497,15 +404,8 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
     netSavedByHospitalCover,
   };
 
-  // --- 6. Portfolio & Multi-Year ETF Projection ---
+  // --- 6. Portfolio & Multi-Year Investment Projection ---
   const currentHoldingsCostBasis = state.currentHoldings.reduce((s, h) => s + Math.max(0, h.costBasis), 0);
-  const sumHoldingsCurrentValues = state.currentHoldings.reduce(
-    (s, h) => s + Math.max(0, h.currentValue ?? h.costBasis),
-    0
-  );
-  const currentHoldingsValue = state.portfolioPlan.useHoldingsSumForCurrentValue
-    ? sumHoldingsCurrentValues
-    : totalInvestmentsAsset;
   const currentHoldingsGainLoss = currentHoldingsValue - currentHoldingsCostBasis;
   const currentHoldingsGainLossPct =
     currentHoldingsCostBasis > 0 ? currentHoldingsGainLoss / currentHoldingsCostBasis : 0;
@@ -515,7 +415,7 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
     shareOfCostBasis: currentHoldingsCostBasis > 0 ? Math.max(0, h.costBasis) / currentHoldingsCostBasis : 0,
   }));
 
-  const cashLeftAboveEmergencyFund = totalCashInBank - lumpSum - emergencyFundTarget;
+  const cashLeftAboveEmergencyFund = totalCashInBank - emergencyFundTarget;
 
   const purchasesPerYear = Math.max(1, state.portfolioPlan.purchasesPerYear);
   const amountPerYear = Math.max(0, state.portfolioPlan.amountInvestedPerYear);
@@ -533,7 +433,6 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
       expectedReturnAfterFeesDecimal > -1
         ? Math.pow(1 + expectedReturnAfterFeesDecimal, 1 / purchasesPerYear) - 1
         : 0;
-    const lumpSumSplit = lumpSum * targetShareDecimal;
 
     return {
       ...etf,
@@ -545,7 +444,6 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
       expectedReturnBeforeFeesDecimal,
       expectedReturnAfterFeesDecimal,
       growthRatePerPurchasePeriod,
-      lumpSumSplit,
     };
   });
 
@@ -565,29 +463,24 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
     (s, e) => s + e.targetShareDecimal * e.expectedReturnAfterFeesDecimal,
     0
   );
-  const etfTotalLumpSum = computedEtfs.reduce((s, e) => s + e.lumpSumSplit, 0);
-
-  // Projection over N years (default 10)
   const horizon = Math.max(1, Math.min(40, Math.round(state.portfolioPlan.projectionYears || 10)));
-  const projection: ProjectionYearRow[] = [];
-
-  // Year 0
-  const year0EtfValues: Record<string, number> = {};
-  for (const etf of computedEtfs) {
-    year0EtfValues[etf.id] = etf.lumpSumSplit;
+  const remaining = new Map(computedHoldings.map(h => [h.id, Math.max(0, h.currentValue ?? h.costBasis)]));
+  const opening: Record<string, number> = {};
+  for (const target of computedEtfs) {
+    opening[target.id] = target.holdingId ? remaining.get(target.holdingId) ?? 0 : 0;
+    if (target.holdingId) remaining.delete(target.holdingId);
   }
-  const year0Total = Object.values(year0EtfValues).reduce((s, v) => s + v, 0);
-  projection.push({
+  // Holdings without a return assumption stay at their current value.
+  const unplannedValue = [...remaining.values()].reduce((sum, amount) => sum + amount, unitemisedInvestments);
+  const projection: ProjectionYearRow[] = [{
     year: 0,
     yearEnding: state.portfolioPlan.firstPurchaseDate,
-    paidInDuringYear: etfTotalLumpSum,
-    etfValues: year0EtfValues,
-    etfTotal: year0Total,
-    totalPaidIn: etfTotalLumpSum,
-    growth: year0Total - etfTotalLumpSum,
-    etfShareOfAllInvestments:
-      year0Total + currentHoldingsValue > 0 ? year0Total / (year0Total + currentHoldingsValue) : 0,
-  });
+    paidInDuringYear: 0,
+    etfValues: opening,
+    etfTotal: portfolioValue,
+    totalPaidIn: 0,
+    growth: 0,
+  }];
 
   for (let yr = 1; yr <= horizon; yr++) {
     const prev = projection[yr - 1];
@@ -596,21 +489,18 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
 
     for (const etf of computedEtfs) {
       const prevVal = prev.etfValues[etf.id] ?? 0;
-      const grownLump = prevVal * (1 + etf.expectedReturnAfterFeesDecimal);
+      const grownBalance = prevVal * (1 + etf.expectedReturnAfterFeesDecimal);
       const addedAnnuity = futureValueAnnuity(
         etf.growthRatePerPurchasePeriod,
         purchasesPerYear,
         etf.investedAfterBrokerage
       );
-      etfValues[etf.id] = grownLump + addedAnnuity;
+      etfValues[etf.id] = grownBalance + addedAnnuity;
     }
 
-    const etfTotal = Object.values(etfValues).reduce((s, v) => s + v, 0);
+    const etfTotal = unplannedValue + Object.values(etfValues).reduce((s, v) => s + v, 0);
     const totalPaidIn = prev.totalPaidIn + paidInDuringYear;
-    const growth = etfTotal - totalPaidIn;
-    const etfShareOfAllInvestments =
-      etfTotal + currentHoldingsValue > 0 ? etfTotal / (etfTotal + currentHoldingsValue) : 0;
-
+    const growth = etfTotal - portfolioValue - totalPaidIn;
     projection.push({
       year: yr,
       yearEnding: addMonthsMinusOneDay(state.portfolioPlan.firstPurchaseDate, 12 * yr),
@@ -619,7 +509,6 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
       etfTotal,
       totalPaidIn,
       growth,
-      etfShareOfAllInvestments,
     });
   }
 
@@ -633,16 +522,11 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
     netWorth,
     debtToAssetRatio,
     bankAllocations,
-    bankAggregates,
     totalBankAllocated,
-    totalGuaranteedCash,
-    totalNotGuaranteedCash,
     cashNotYetSplitByBank,
     totalSalariesYearly,
     savingsInterestYearly,
     savingsInterestMonthly,
-    lumpSumForegoneDays,
-    lumpSumForegoneInterest,
     customIncomesYearly,
     totalIncomeYearly,
     totalIncomeMonthly,
@@ -654,7 +538,7 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
     emergencyFundTarget,
     afterTaxInterestRate,
     applicableMarginalRate,
-    deductionsByPerson,
+    householdDeductions: memberTax.reduce((sum, m) => sum + m.workRelatedDeductions, 0),
     totalClaimableDeductionsHousehold,
     unallocatedDeductions,
     memberTax,
@@ -676,6 +560,9 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
     totalWealthSavingsRate,
     optimization,
     currentHoldingsValue,
+    portfolioValue,
+    unitemisedInvestments,
+    unplannedValue,
     currentHoldingsCostBasis,
     currentHoldingsGainLoss,
     currentHoldingsGainLossPct,
@@ -689,7 +576,6 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
     etfWeightedManagementFeeDecimal,
     etfWeightedReturnBeforeFeesDecimal,
     etfWeightedReturnAfterFeesDecimal,
-    etfTotalLumpSum,
     projection,
   };
 }

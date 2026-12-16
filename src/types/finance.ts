@@ -22,10 +22,7 @@ export interface RatesConfig {
   superGuaranteeRate: number; // e.g. 0.12
   concessionalSuperCap: number; // e.g. 32500
   superContributionsTaxRate: number; // e.g. 0.15
-  depositGuaranteeLimitPerPerson: number; // e.g. 250000
   superUnusedCapBalanceLimit: number; // e.g. 500000
-  standardWorkDeductionFloor: number; // e.g. 1000
-  useStandardWorkDeductionFloor: boolean;
   mlsFamilyTiers: MlsTier[];
   mlsSingleTiers: MlsTier[];
   sources: {
@@ -34,7 +31,6 @@ export interface RatesConfig {
     superGuarantee?: string;
     concessionalCap?: string;
     superTax?: string;
-    depositGuarantee?: string;
     unusedCapLimit?: string;
     mls?: string;
   };
@@ -48,7 +44,7 @@ export interface HouseholdMember {
   color: string;
   salaryYearly: number;
   savingsInterestSharePct: number; // 0 to 100
-  otherDeductions: number;
+  otherDeductions?: number; // Legacy input migrated to the deductions ledger on load.
   extraSuperMode: ExtraSuperMode;
   customExtraSuper: number;
   hasPrivateHospitalCover: boolean;
@@ -125,7 +121,6 @@ export interface BankCashAllocation {
 
 export interface BalanceSheetSettings {
   savingsInterestRate: number; // decimal e.g. 0.05
-  deductLumpSumFromInterest: boolean;
   emergencyFundMonths: number; // e.g. 6
 }
 
@@ -142,6 +137,7 @@ export interface CurrentHolding {
 }
 
 export interface EtfTarget {
+  holdingId?: string;
   id: string;
   ticker: string;
   name: string;
@@ -156,9 +152,7 @@ export interface PortfolioPlanSettings {
   brokeragePerTrade: number;
   firstPurchaseDate: string; // YYYY-MM-DD
   purchasesPerYear: number; // e.g. 12
-  lumpSumAtStart: number;
   projectionYears: number; // default 10
-  useHoldingsSumForCurrentValue: boolean; // false = sync from Balance Sheet Investments category
 }
 
 export interface HouseholdState {
@@ -167,6 +161,7 @@ export interface HouseholdState {
   createdAt: string;
   updatedAt: string;
   rates: RatesConfig;
+  savedRates?: RatesConfig[];
   members: HouseholdMember[];
   customIncomes: CustomIncomeItem[];
   spendingItems: SpendingItem[];
@@ -197,11 +192,8 @@ export interface MemberTaxBreakdown {
   savingsInterest: number;
   otherTaxableIncome: number;
   grossIncome: number;
-  itemisedNonUnionDeductions: number;
-  itemisedUnionFees: number;
-  appliedStandardFloor: boolean;
+  itemisedDeductions: number;
   workRelatedDeductions: number;
-  otherDeductions: number;
   employerSuperGuarantee: number;
   maxExtraConcessionalSuper: number;
   extraSuperContributions: number;
@@ -231,21 +223,6 @@ export interface SpendingCategorySummary {
   itemCount: number;
 }
 
-export interface BankAllocationComputed extends BankCashAllocation {
-  guaranteeLimit: number;
-  guaranteed: number;
-  notGuaranteed: number;
-}
-
-export interface BankAggregateComputed {
-  bankName: string;
-  totalAmount: number;
-  totalGuaranteed: number;
-  totalNotGuaranteed: number;
-  accountCount: number;
-  exceedsSingleBankLimit: boolean;
-}
-
 export interface ComputedHolding extends CurrentHolding {
   shareOfCostBasis: number; // 0..1
 }
@@ -259,7 +236,6 @@ export interface ComputedEtfTarget extends EtfTarget {
   expectedReturnBeforeFeesDecimal: number;
   expectedReturnAfterFeesDecimal: number;
   growthRatePerPurchasePeriod: number;
-  lumpSumSplit: number;
 }
 
 export interface ProjectionYearRow {
@@ -270,7 +246,6 @@ export interface ProjectionYearRow {
   etfTotal: number;
   totalPaidIn: number;
   growth: number;
-  etfShareOfAllInvestments: number; // 0..1
 }
 
 export interface OptimizationComparison {
@@ -290,19 +265,14 @@ export interface ComputedHouseholdMetrics {
   totalLiabilities: number;
   netWorth: number;
   debtToAssetRatio: number;
-  bankAllocations: BankAllocationComputed[];
-  bankAggregates: BankAggregateComputed[];
+  bankAllocations: BankCashAllocation[];
   totalBankAllocated: number;
-  totalGuaranteedCash: number;
-  totalNotGuaranteedCash: number;
   cashNotYetSplitByBank: number;
 
   // Budget & Cash flow
   totalSalariesYearly: number;
   savingsInterestYearly: number;
   savingsInterestMonthly: number;
-  lumpSumForegoneDays: number;
-  lumpSumForegoneInterest: number;
   customIncomesYearly: number;
   totalIncomeYearly: number;
   totalIncomeMonthly: number;
@@ -316,7 +286,7 @@ export interface ComputedHouseholdMetrics {
   applicableMarginalRate: number;
 
   // Tax Deductions (active FY)
-  deductionsByPerson: Record<string, { total: number; unionFees: number; nonUnion: number }>;
+  householdDeductions: number;
   totalClaimableDeductionsHousehold: number;
   unallocatedDeductions: number;
 
@@ -342,6 +312,9 @@ export interface ComputedHouseholdMetrics {
 
   // Portfolio
   currentHoldingsValue: number;
+  portfolioValue: number;
+  unitemisedInvestments: number;
+  unplannedValue: number;
   currentHoldingsCostBasis: number;
   currentHoldingsGainLoss: number;
   currentHoldingsGainLossPct: number;
@@ -355,6 +328,5 @@ export interface ComputedHouseholdMetrics {
   etfWeightedManagementFeeDecimal: number;
   etfWeightedReturnBeforeFeesDecimal: number;
   etfWeightedReturnAfterFeesDecimal: number;
-  etfTotalLumpSum: number;
   projection: ProjectionYearRow[];
 }

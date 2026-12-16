@@ -1,6 +1,6 @@
+import { periodFields, selectTaxYear, yearOptions, taxPeriod } from '../../data/periods';
 import React, { useRef, useState } from 'react';
 import {
-  Copy,
   Download,
   FileSpreadsheet,
   Plus,
@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import type { ComputedHouseholdMetrics, HouseholdState } from '../../types/finance';
 import {
-  createBlankHousehold,
   createDefaultRates2026_27,
   MEMBER_PALETTE,
   uid,
@@ -21,7 +20,7 @@ import {
   importHouseholdFile,
 } from '../../utils/importExport';
 import { formatCurrency } from '../../utils/format';
-import { Button, Card, FieldLabel, inputClass, PageHeader } from '../ui/Primitives';
+import { Button, Card, FieldLabel, inputClass, NumberField, PageHeader } from '../ui/Primitives';
 
 interface RatesSetupViewProps {
   state: HouseholdState;
@@ -66,7 +65,6 @@ export function RatesSetupView({
             color: MEMBER_PALETTE[idx % MEMBER_PALETTE.length],
             salaryYearly: 0,
             savingsInterestSharePct: equal,
-            otherDeductions: 0,
             extraSuperMode: 'custom',
             customExtraSuper: 0,
             hasPrivateHospitalCover: false,
@@ -84,7 +82,7 @@ export function RatesSetupView({
     try {
       const ws = await importHouseholdFile(file);
       onCreateWorkspace(ws);
-      const kind = file.name.toLowerCase().endsWith('.json') ? 'JSON workspace' : 'Excel workbook';
+      const kind = file.name.toLowerCase().endsWith('.json') ? 'JSON backup' : 'Excel workbook';
       setImportMessage({ type: 'ok', text: `Imported ${kind} "${ws.name}".` });
     } catch (err) {
       setImportMessage({
@@ -96,30 +94,19 @@ export function RatesSetupView({
     }
   };
 
-  const handleDuplicate = () => {
-    const now = new Date().toISOString();
-    const copy: HouseholdState = {
-      ...JSON.parse(JSON.stringify(state)),
-      id: uid('hh'),
-      name: `${state.name} (Copy)`,
-      createdAt: now,
-      updatedAt: now,
-    };
-    onCreateWorkspace(copy);
-  };
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Rates & Setup" />
+      <PageHeader title="Settings" />
 
-      {/* Household Profile & Members */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* Workbook details & Members */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <h2 className="mb-4 text-sm font-bold text-slate-900 dark:text-white">
-            Household Profile
+            Workbook details
           </h2>
           <div className="space-y-4">
-            <FieldLabel label="Household Name">
+            <FieldLabel label="Workbook name">
               <input
                 type="text"
                 value={state.name}
@@ -127,32 +114,17 @@ export function RatesSetupView({
                 className={inputClass}
               />
             </FieldLabel>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <FieldLabel label="Financial Year">
-                <input
-                  type="text"
-                  value={state.rates.financialYear}
-                  onChange={(e) => updateRates({ financialYear: e.target.value })}
-                  className={inputClass}
-                />
-              </FieldLabel>
-              <FieldLabel label="FY Start Date">
-                <input
-                  type="date"
-                  value={state.rates.fyStartDate}
-                  onChange={(e) => updateRates({ fyStartDate: e.target.value })}
-                  className={inputClass}
-                />
-              </FieldLabel>
-              <FieldLabel label="FY End Date">
-                <input
-                  type="date"
-                  value={state.rates.fyEndDate}
-                  onChange={(e) => updateRates({ fyEndDate: e.target.value })}
-                  className={inputClass}
-                />
-              </FieldLabel>
-            </div>
+            <FieldLabel label="Tax year">
+              <select className={inputClass} value={state.rates.financialYear}
+                onChange={e => {
+                  const year = e.target.value;
+                  onUpdateState(prev => selectTaxYear(prev, year));
+                }}>
+                {yearOptions(state).map(year => (
+                  <option key={year} value={year}>{year}{year === taxPeriod().financialYear ? ' (current)' : ''}</option>
+                ))}
+              </select>
+            </FieldLabel>
             <div className="grid gap-3 sm:grid-cols-2">
               <FieldLabel label="Currency Code">
                 <input
@@ -176,7 +148,7 @@ export function RatesSetupView({
         </Card>
 
         <Card>
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
               Members ({state.members.length})
             </h2>
@@ -221,27 +193,9 @@ export function RatesSetupView({
                     className={`${inputClass} min-w-[120px] flex-1`}
                     placeholder="Member name"
                   />
-                  <div className="w-36">
-                    <input
-                      type="number"
-                      min="0"
-                      step="500"
-                      value={member.salaryYearly}
-                      onChange={(e) =>
-                        onUpdateState((prev) => ({
-                          ...prev,
-                          members: prev.members.map((m) =>
-                            m.id === member.id
-                              ? { ...m, salaryYearly: Math.max(0, Number(e.target.value) || 0) }
-                              : m
-                          ),
-                        }))
-                      }
-                      className={`${inputClass} tabular-nums`}
-                      placeholder="Annual salary"
-                      title="Annual salary"
-                    />
-                  </div>
+                  <span className="text-sm text-slate-500" title="Annual salary from Budget or Tax &amp; Super">
+                    {fmt(member.salaryYearly)} / yr
+                  </span>
                   <button
                     type="button"
                     onClick={() =>
@@ -266,10 +220,56 @@ export function RatesSetupView({
         </Card>
       </div>
 
+      {/* Savings & Emergency Fund Settings */}
+      <Card>
+        <h2 className="mb-4 text-sm font-bold text-slate-900 dark:text-white">
+          Savings &amp; Emergency Fund
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FieldLabel label="Savings interest rate (% p.a.)">
+            <NumberField
+              min="0"
+              max="25"
+              step="0.01"
+              value={Number((state.balanceSheetSettings.savingsInterestRate * 100).toFixed(4))}
+              onChange={(e) =>
+                onUpdateState((prev) => ({
+                  ...prev,
+                  balanceSheetSettings: {
+                    ...prev.balanceSheetSettings,
+                    savingsInterestRate: Math.max(0, (Number(e.target.value) || 0) / 100),
+                  },
+                }))
+              }
+              className={`${inputClass} tabular-nums`}
+            />
+          </FieldLabel>
+
+          <FieldLabel label="Emergency fund (months)">
+            <NumberField
+              min="0"
+              max="36"
+              step="1"
+              value={state.balanceSheetSettings.emergencyFundMonths}
+              onChange={(e) =>
+                onUpdateState((prev) => ({
+                  ...prev,
+                  balanceSheetSettings: {
+                    ...prev.balanceSheetSettings,
+                    emergencyFundMonths: Math.max(0, Number(e.target.value) || 0),
+                  },
+                }))
+              }
+              className={`${inputClass} tabular-nums`}
+            />
+          </FieldLabel>
+        </div>
+      </Card>
+
       {/* Workspaces & Backups */}
       <Card>
         <h2 className="mb-4 text-sm font-bold text-slate-900 dark:text-white">
-          Workspaces &amp; Backups
+          Workbook backups
         </h2>
 
         <div className="flex flex-wrap gap-2.5">
@@ -279,7 +279,7 @@ export function RatesSetupView({
           </Button>
           <Button variant="secondary" onClick={() => exportHouseholdJson(state)}>
             <Download className="h-4 w-4" />
-            Export JSON
+            Back up all years (.json)
           </Button>
           <input
             ref={fileRef}
@@ -292,21 +292,10 @@ export function RatesSetupView({
             <Upload className="h-4 w-4" />
             Import .xlsx / .json
           </Button>
-          <Button variant="secondary" onClick={handleDuplicate}>
-            <Copy className="h-4 w-4" />
-            Duplicate Scenario
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => onCreateWorkspace(createBlankHousehold('New Household'))}
-          >
-            <Plus className="h-4 w-4" />
-            New Blank Household
-          </Button>
           {canDeleteWorkspace && onDeleteWorkspace && (
             <Button variant="danger" onClick={onDeleteWorkspace}>
               <Trash2 className="h-4 w-4" />
-              Delete Workspace
+              Delete workbook
             </Button>
           )}
         </div>
@@ -324,7 +313,6 @@ export function RatesSetupView({
         )}
       </Card>
 
-      {/* Tax Brackets & Statutory Rates */}
       <Card>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -333,17 +321,17 @@ export function RatesSetupView({
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => updateRates(createDefaultRates2026_27())}
+            onClick={() => updateRates({ ...createDefaultRates2026_27(), ...periodFields(state.rates) })}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset to Defaults
+            Use 2026–27 rates
           </Button>
         </div>
 
-        <div className="grid gap-6 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
           {/* Income tax brackets */}
           <div>
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-bold tracking-wider text-slate-500 uppercase">
                 Income Tax Brackets
               </h3>
@@ -368,7 +356,7 @@ export function RatesSetupView({
                 <Plus className="h-3.5 w-3.5" /> Add bracket
               </Button>
             </div>
-            <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-slate-800/50">
                   <tr>
@@ -382,8 +370,7 @@ export function RatesSetupView({
                   {metrics.taxBrackets.map((b) => (
                     <tr key={b.id}>
                       <td className="px-3 py-2">
-                        <input
-                          type="number"
+                        <NumberField
                           min="0"
                           step="100"
                           value={b.threshold}
@@ -401,8 +388,7 @@ export function RatesSetupView({
                       </td>
                       <td className="px-3 py-2 text-right text-slate-500">{fmt(b.baseTax)}</td>
                       <td className="px-3 py-2 text-right">
-                        <input
-                          type="number"
+                        <NumberField
                           min="0"
                           max="100"
                           step="0.5"
@@ -445,12 +431,11 @@ export function RatesSetupView({
           {/* Other statutory rates */}
           <div className="space-y-3">
             <h3 className="text-xs font-bold tracking-wider text-slate-500 uppercase">
-              Statutory &amp; Guarantee Rates
+              Tax and super settings
             </h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <FieldLabel label="Medicare levy (%)">
-                <input
-                  type="number"
+                <NumberField
                   min="0"
                   max="20"
                   step="0.1"
@@ -462,8 +447,7 @@ export function RatesSetupView({
                 />
               </FieldLabel>
               <FieldLabel label="Super guarantee (%)">
-                <input
-                  type="number"
+                <NumberField
                   min="0"
                   max="30"
                   step="0.5"
@@ -477,8 +461,7 @@ export function RatesSetupView({
                 />
               </FieldLabel>
               <FieldLabel label={`Concessional super cap (${sym})`}>
-                <input
-                  type="number"
+                <NumberField
                   min="0"
                   step="500"
                   value={state.rates.concessionalSuperCap}
@@ -489,8 +472,7 @@ export function RatesSetupView({
                 />
               </FieldLabel>
               <FieldLabel label="Tax on super contributions (%)">
-                <input
-                  type="number"
+                <NumberField
                   min="0"
                   max="50"
                   step="1"
@@ -503,23 +485,8 @@ export function RatesSetupView({
                   className={`${inputClass} tabular-nums`}
                 />
               </FieldLabel>
-              <FieldLabel label={`Deposit guarantee / person (${sym})`}>
-                <input
-                  type="number"
-                  min="0"
-                  step="10000"
-                  value={state.rates.depositGuaranteeLimitPerPerson}
-                  onChange={(e) =>
-                    updateRates({
-                      depositGuaranteeLimitPerPerson: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
-                  className={`${inputClass} tabular-nums`}
-                />
-              </FieldLabel>
               <FieldLabel label={`Unused cap balance limit (${sym})`}>
-                <input
-                  type="number"
+                <NumberField
                   min="0"
                   step="10000"
                   value={state.rates.superUnusedCapBalanceLimit}
@@ -531,39 +498,12 @@ export function RatesSetupView({
                   className={`${inputClass} tabular-nums`}
                 />
               </FieldLabel>
-              <FieldLabel label={`Standard work deduction floor (${sym})`}>
-                <input
-                  type="number"
-                  min="0"
-                  step="100"
-                  value={state.rates.standardWorkDeductionFloor}
-                  onChange={(e) =>
-                    updateRates({
-                      standardWorkDeductionFloor: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
-                  className={`${inputClass} tabular-nums`}
-                />
-              </FieldLabel>
-              <div className="flex items-end">
-                <label className="flex w-full cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={state.rates.useStandardWorkDeductionFloor}
-                    onChange={(e) =>
-                      updateRates({ useStandardWorkDeductionFloor: e.target.checked })
-                    }
-                    className="h-4 w-4 rounded accent-teal-700"
-                  />
-                  Apply standard deduction floor
-                </label>
-              </div>
             </div>
           </div>
         </div>
 
         {/* Medicare Levy Surcharge Tiers */}
-        <div className="mt-6 grid gap-6 border-t border-slate-100 pt-6 xl:grid-cols-2 dark:border-slate-800">
+        <div className="mt-6 grid grid-cols-1 gap-6 border-t border-slate-100 pt-6 xl:grid-cols-2 dark:border-slate-800">
           {(
             [
               ['mlsFamilyTiers', 'Medicare Levy Surcharge — Family'],
@@ -571,7 +511,7 @@ export function RatesSetupView({
             ] as const
           ).map(([field, title]) => (
             <div key={field}>
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-bold tracking-wider text-slate-500 uppercase">
                   {title}
                 </h3>
@@ -590,7 +530,7 @@ export function RatesSetupView({
                   <Plus className="h-3.5 w-3.5" /> Add tier
                 </Button>
               </div>
-              <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800/50">
                     <tr>
@@ -605,8 +545,7 @@ export function RatesSetupView({
                     {state.rates[field].map((tier) => (
                       <tr key={tier.id}>
                         <td className="px-3 py-2">
-                          <input
-                            type="number"
+                          <NumberField
                             min="0"
                             step="1000"
                             value={tier.threshold}
@@ -623,8 +562,7 @@ export function RatesSetupView({
                           />
                         </td>
                         <td className="px-3 py-2 text-right">
-                          <input
-                            type="number"
+                          <NumberField
                             min="0"
                             max="10"
                             step="0.05"

@@ -1,22 +1,10 @@
 import {
-  CheckCircle2,
   Plus,
   Scale,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Users,
 } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import type { ComputedHouseholdMetrics, HouseholdMember, HouseholdState } from '../../types/finance';
 import { MEMBER_PALETTE, uid } from '../../data/presets';
 import { formatCurrency, formatPercent } from '../../utils/format';
@@ -27,6 +15,7 @@ import {
   EmptyState,
   FieldLabel,
   inputClass,
+  NumberField,
   PageHeader,
 } from '../ui/Primitives';
 import type { NavTab } from './OverviewView';
@@ -68,7 +57,6 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
         color: MEMBER_PALETTE[idx % MEMBER_PALETTE.length],
         salaryYearly: 0,
         savingsInterestSharePct: equalShare,
-        otherDeductions: 0,
         extraSuperMode: 'auto_cap',
         customExtraSuper: 0,
         hasPrivateHospitalCover: false,
@@ -81,14 +69,6 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
     });
   };
 
-  const chartData = metrics.memberTax.map((m) => ({
-    name: m.name,
-    'Take-Home Pay': Math.round(m.takeHomeIncome),
-    'Extra Super': Math.round(m.extraSuperContributions),
-    'Income Tax': Math.round(m.incomeTax),
-    'Medicare & MLS': Math.round(m.medicareLevy + m.medicareLevySurcharge),
-  }));
-
   const allHaveCover =
     state.members.length > 0 && state.members.every((m) => m.hasPrivateHospitalCover);
 
@@ -100,7 +80,7 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Tax & Super"
+        title={`Tax & Super · ${state.rates.financialYear}`}
         actions={
           <>
             {state.members.length > 1 && (
@@ -140,7 +120,6 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
               {showSuperCallout && (
                 <Card className="border-emerald-200/80 bg-emerald-50/40 dark:border-emerald-800/50 dark:bg-emerald-950/20">
                   <div className="flex items-start gap-3">
-                    <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                       Extra super contributions of{' '}
                       <strong className="tabular-nums">{fmt(metrics.householdExtraSuper)}</strong>{' '}
@@ -221,29 +200,24 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
                         Marginal {formatPercent(mt.marginalTaxRate, 0)} · Effective{' '}
                         {formatPercent(mt.effectiveTaxRate, 1)}
                       </Badge>
-                      <Badge tone="teal">{fmt(mt.takeHomeIncome)}</Badge>
                     </div>
                   </div>
 
                   <div className="grid gap-3.5 sm:grid-cols-2">
-                    <FieldLabel label={`Annual Salary (${sym})`}>
-                      <input
-                        type="number"
+                    <FieldLabel label={`Annual salary (${sym})`}>
+                      <NumberField
                         min="0"
-                        step="500"
-                        value={member.salaryYearly}
-                        onChange={(e) =>
-                          updateMember(member.id, {
-                            salaryYearly: Math.max(0, Number(e.target.value) || 0),
-                          })
-                        }
+                        step="0.01"
+                        value={Math.round(member.salaryYearly * 100) / 100}
+                        onChange={e => updateMember(member.id, {
+                          salaryYearly: Math.max(0, Number(e.target.value) || 0),
+                        })}
                         className={`${inputClass} tabular-nums`}
                       />
                     </FieldLabel>
 
                     <FieldLabel label="Savings Interest Share (%)">
-                      <input
-                        type="number"
+                      <NumberField
                         min="0"
                         max="100"
                         step="5"
@@ -277,10 +251,9 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
                       </select>
                     </FieldLabel>
 
-                    {member.extraSuperMode === 'custom' ? (
+                    {member.extraSuperMode === 'custom' && (
                       <FieldLabel label={`Custom Extra Super (${sym})`}>
-                        <input
-                          type="number"
+                        <NumberField
                           min="0"
                           step="500"
                           value={member.customExtraSuper}
@@ -292,43 +265,10 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
                           className={`${inputClass} tabular-nums`}
                         />
                       </FieldLabel>
-                    ) : (
-                      <FieldLabel label="Other Deductions">
-                        <input
-                          type="number"
-                          min="0"
-                          step="100"
-                          value={member.otherDeductions}
-                          onChange={(e) =>
-                            updateMember(member.id, {
-                              otherDeductions: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
-                          className={`${inputClass} tabular-nums`}
-                        />
-                      </FieldLabel>
-                    )}
-
-                    {member.extraSuperMode === 'custom' && (
-                      <FieldLabel label="Other Deductions">
-                        <input
-                          type="number"
-                          min="0"
-                          step="100"
-                          value={member.otherDeductions}
-                          onChange={(e) =>
-                            updateMember(member.id, {
-                              otherDeductions: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
-                          className={`${inputClass} tabular-nums`}
-                        />
-                      </FieldLabel>
                     )}
 
                     <FieldLabel label={`Hospital Cover (${sym}/yr)`}>
-                      <input
-                        type="number"
+                      <NumberField
                         min="0"
                         step="50"
                         value={member.hospitalCoverPremiumYearly}
@@ -354,13 +294,6 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
                       />
                       Private Hospital Cover
                     </label>
-
-                    {mt.eligibleForCarryForward && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Carry-forward cap eligible
-                      </span>
-                    )}
                   </div>
                 </Card>
               );
@@ -443,38 +376,14 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
                     </tr>
                   )}
                   <tr>
-                    <td
-                      className="px-6 py-2.5 text-slate-600 dark:text-slate-300"
-                      title={
-                        state.rates.useStandardWorkDeductionFloor
-                          ? `Higher of ${fmt(state.rates.standardWorkDeductionFloor)} standard floor or itemised, plus union fees`
-                          : 'Itemised deductions'
-                      }
-                    >
-                      Work-related deductions
-                    </td>
+                    <td className="px-6 py-2.5 text-slate-600 dark:text-slate-300">Deductions</td>
                     {metrics.memberTax.map((mt) => (
                       <td key={mt.memberId} className="px-4 py-2.5 text-right">
-                        {fmt(mt.workRelatedDeductions)}
+                        {formatCurrency(mt.workRelatedDeductions, { symbol: sym, decimals: 2 })}
                       </td>
                     ))}
                     <td className="px-6 py-2.5 text-right font-semibold">
-                      {fmt(metrics.memberTax.reduce((s, x) => s + x.workRelatedDeductions, 0))}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="px-6 py-2.5 text-slate-600 dark:text-slate-300">
-                      Other deductions
-                    </td>
-                    {metrics.memberTax.map((mt) => (
-                      <td key={mt.memberId} className="px-4 py-2.5 text-right">
-                        {mt.otherDeductions > 0 ? fmt(mt.otherDeductions) : '—'}
-                      </td>
-                    ))}
-                    <td className="px-6 py-2.5 text-right">
-                      {metrics.memberTax.reduce((s, x) => s + x.otherDeductions, 0) > 0
-                        ? fmt(metrics.memberTax.reduce((s, x) => s + x.otherDeductions, 0))
-                        : '—'}
+                      {formatCurrency(metrics.householdDeductions, { symbol: sym, decimals: 2 })}
                     </td>
                   </tr>
                   <tr>
@@ -637,31 +546,6 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
                   </tr>
                 </tbody>
               </table>
-            </div>
-          </Card>
-
-          {/* Visual Member Comparison Chart */}
-          <Card>
-            <h2 className="mb-4 text-sm font-bold text-slate-900 dark:text-white">
-              Member Breakdown
-            </h2>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.15} vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                  <YAxis
-                    tickFormatter={(v) => formatCurrency(v, { symbol: sym, compact: true })}
-                    tick={{ fontSize: 11 }}
-                  />
-                  <Tooltip formatter={(val: number, name: string) => [fmt(val), name]} />
-                  <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Bar dataKey="Take-Home Pay" stackId="a" fill="#0F766E" />
-                  <Bar dataKey="Extra Super" stackId="a" fill="#D97706" />
-                  <Bar dataKey="Income Tax" stackId="a" fill="#E11D48" />
-                  <Bar dataKey="Medicare & MLS" stackId="a" fill="#FB7185" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
             </div>
           </Card>
         </>

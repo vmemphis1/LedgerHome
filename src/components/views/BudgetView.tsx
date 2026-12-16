@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
+  Check,
   Edit3,
   Filter,
   Plus,
   Receipt,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import type {
   ComputedHouseholdMetrics,
@@ -24,7 +26,9 @@ import {
   FieldLabel,
   inputClass,
   Modal,
+  NumberField,
   PageHeader,
+  Select,
   StatCard,
 } from '../ui/Primitives';
 import type { NavTab } from './OverviewView';
@@ -51,7 +55,6 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
   const [customCategoryName, setCustomCategoryName] = useState('');
   const [spItem, setSpItem] = useState('');
   const [spMonthly, setSpMonthly] = useState('');
-  const [spYearly, setSpYearly] = useState('');
   const [spDeductible, setSpDeductible] = useState(false);
   const [spNotes, setSpNotes] = useState('');
 
@@ -61,7 +64,6 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
   const [incName, setIncName] = useState('');
   const [incCategory, setIncCategory] = useState('Other income');
   const [incMonthly, setIncMonthly] = useState('');
-  const [incYearly, setIncYearly] = useState('');
   const [incOwner, setIncOwner] = useState<string>('joint');
   const [incTaxable, setIncTaxable] = useState(true);
   const [incNotes, setIncNotes] = useState('');
@@ -79,23 +81,12 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
     });
   }, [state.spendingItems, selectedCategory, deductibleOnly, search]);
 
-  const linkedSpendingIds = useMemo(
-    () =>
-      new Set(
-        state.taxDeductions
-          .filter((d) => d.financialYear === state.rates.financialYear && d.linkedSpendingId)
-          .map((d) => d.linkedSpendingId!)
-      ),
-    [state.taxDeductions, state.rates.financialYear]
-  );
-
   const openAddSpending = () => {
     setEditingSpending(null);
     setSpCategory(state.spendingCategories[0] ?? 'Housing');
     setCustomCategoryName('');
     setSpItem('');
     setSpMonthly('');
-    setSpYearly('');
     setSpDeductible(false);
     setSpNotes('');
     setSpendingModalOpen(true);
@@ -107,7 +98,6 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
     setCustomCategoryName('');
     setSpItem(item.item);
     setSpMonthly(String(item.monthlyAmount));
-    setSpYearly(String(Number((item.monthlyAmount * 12).toFixed(2))));
     setSpDeductible(item.taxDeductible);
     setSpNotes(item.notes ?? '');
     setSpendingModalOpen(true);
@@ -169,40 +159,11 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
     }));
   };
 
-  const handleSendToDeductions = (item: SpendingItem) => {
-    onUpdateState((prev) => ({
-      ...prev,
-      taxDeductions: [
-        ...prev.taxDeductions,
-        {
-          id: uid('ded'),
-          date: '',
-          financialYear: prev.rates.financialYear,
-          personId: prev.members[0]?.id ?? '',
-          supplier: item.item,
-          description: `${item.item} (${item.category})`,
-          category: item.item.toLowerCase().includes('union')
-            ? 'Union fees'
-            : item.category === 'Work registrations'
-              ? 'Professional Registrations'
-              : 'Other',
-          amount: Number((item.monthlyAmount * 12).toFixed(2)),
-          deductiblePct: 100,
-          receiptSource: `Budget, ${item.item}`,
-          notes: 'Budget estimate',
-          linkedSpendingId: item.id,
-          isEstimate: true,
-        },
-      ],
-    }));
-  };
-
   const openAddIncome = () => {
     setEditingIncome(null);
     setIncName('');
     setIncCategory('Other income');
     setIncMonthly('');
-    setIncYearly('');
     setIncOwner('joint');
     setIncTaxable(true);
     setIncNotes('');
@@ -214,7 +175,6 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
     setIncName(inc.name);
     setIncCategory(inc.category);
     setIncMonthly(String(inc.monthlyAmount));
-    setIncYearly(String(Number((inc.monthlyAmount * 12).toFixed(2))));
     setIncOwner(inc.ownerId);
     setIncTaxable(inc.taxable);
     setIncNotes(inc.notes ?? '');
@@ -298,25 +258,21 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
         <StatCard
           label="Yearly Income"
           value={fmt(metrics.totalIncomeYearly)}
-          subtext={`${fmt(metrics.totalIncomeMonthly)} / mo`}
           accent="teal"
         />
         <StatCard
           label="Yearly Spending"
           value={fmt(metrics.totalSpendingYearly)}
-          subtext={`${fmt(metrics.totalSpendingMonthly)} / mo`}
           accent="indigo"
         />
         <StatCard
           label="Fortnightly Spending"
           value={fmt(metrics.spendingPerFortnight)}
-          subtext={`${fmt(metrics.spendingPerWeek)} / wk`}
           accent="amber"
         />
         <StatCard
           label="Deductible Items"
           value={fmt(deductibleYearly)}
-          subtext={`${deductibleItems.length} ${deductibleItems.length === 1 ? 'item' : 'items'}`}
           accent="default"
           onClick={() => onNavigate('deductions')}
         />
@@ -338,8 +294,6 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                 <th className="px-6 py-3">Item</th>
                 <th className="px-4 py-3 text-right">Monthly</th>
                 <th className="px-4 py-3 text-right">Yearly</th>
-                <th className="px-4 py-3">Notes</th>
-                <th className="px-6 py-3 text-right">Type</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -351,38 +305,31 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                         className="h-2.5 w-2.5 rounded-full"
                         style={{ backgroundColor: member.color }}
                       />
-                      {member.name}&apos;s salary
+                      {member.name === 'Me' ? 'My salary' : `${member.name}’s salary`}
                     </div>
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums">
                     <input
                       type="number"
                       min="0"
-                      step="50"
-                      value={Math.round((member.salaryYearly / 12) * 100) / 100}
-                      onChange={(e) =>
-                        handleMemberSalaryChange(member.id, (Number(e.target.value) || 0) * 12)
-                      }
+                      value={Number((member.salaryYearly / 12).toFixed(2))}
+                      readOnly
+                      title="Calculated from yearly salary"
                       aria-label={`${member.name} monthly salary`}
                       className="w-28 rounded-lg border border-transparent bg-transparent px-2 py-1 text-right text-sm text-slate-800 hover:border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none dark:text-slate-100 dark:hover:border-slate-700 dark:focus:bg-slate-800"
                     />
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums">
-                    <input
-                      type="number"
+                    <NumberField
                       min="0"
-                      step="500"
+                      step="0.01"
                       value={Math.round(member.salaryYearly * 100) / 100}
                       onChange={(e) =>
                         handleMemberSalaryChange(member.id, Number(e.target.value) || 0)
                       }
                       aria-label={`${member.name} yearly salary`}
-                      className="w-32 rounded-lg border border-transparent bg-transparent px-2 py-1 text-right text-sm font-semibold text-slate-900 hover:border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none dark:text-white dark:hover:border-slate-700 dark:focus:bg-slate-800"
+                      className="w-32 rounded-lg border border-slate-300 bg-transparent px-2 py-1 text-right text-sm font-semibold text-slate-900 hover:border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none dark:text-white dark:hover:border-slate-700 dark:focus:bg-slate-800"
                     />
-                  </td>
-                  <td className="px-4 py-3 text-xs text-slate-400" />
-                  <td className="px-6 py-3 text-right">
-                    <Badge tone="teal">Salary</Badge>
                   </td>
                 </tr>
               ))}
@@ -397,19 +344,6 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                 <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
                   {fmt(metrics.savingsInterestYearly)}
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
-                  {fmt(metrics.totalCashInBank)} ×{' '}
-                  {formatPercent(state.balanceSheetSettings.savingsInterestRate, 2)}
-                </td>
-                <td className="px-6 py-3 text-right">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('balance_sheet')}
-                    className="cursor-pointer text-xs font-medium text-teal-700 hover:underline dark:text-teal-400"
-                  >
-                    Rate →
-                  </button>
-                </td>
               </tr>
 
               {state.customIncomes.map((inc) => (
@@ -421,18 +355,7 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                         Non-taxable
                       </Badge>
                     )}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-slate-700 dark:text-slate-200">
-                    {fmt(inc.monthlyAmount)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
-                    {fmt(inc.monthlyAmount * 12)}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
-                    {inc.notes || ''}
-                  </td>
-                  <td className="px-6 py-3 text-right">
-                    <div className="inline-flex items-center gap-1">
+                    <div className="ml-2 inline-flex items-center gap-1 align-middle">
                       <button
                         type="button"
                         onClick={() => openEditIncome(inc)}
@@ -456,6 +379,12 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                       </button>
                     </div>
                   </td>
+                  <td className="px-4 py-3 text-right tabular-nums text-slate-700 dark:text-slate-200">
+                    {fmt(inc.monthlyAmount)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
+                    {fmt(inc.monthlyAmount * 12)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -468,7 +397,6 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                 <td className="px-4 py-3 text-right tabular-nums text-teal-800 dark:text-teal-300">
                   {fmt(metrics.totalIncomeYearly)}
                 </td>
-                <td colSpan={2} />
               </tr>
             </tfoot>
           </table>
@@ -494,10 +422,11 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                     className="w-40 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-800 focus:border-teal-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>
-                <select
+                <Select
+                  aria-label="Filter by category"
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-teal-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="rounded-xl border border-slate-200 bg-white pl-2.5 py-1.5 text-xs text-slate-700 focus:border-teal-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   <option value="ALL">All categories</option>
                   {state.spendingCategories.map((c) => (
@@ -505,7 +434,7 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                       {c}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <button
                   type="button"
                   onClick={() => setDeductibleOnly((d) => !d)}
@@ -530,80 +459,67 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                     <th className="px-6 py-3">Item</th>
                     <th className="px-3 py-3 text-right">Monthly</th>
                     <th className="px-3 py-3 text-right">Yearly</th>
-                    <th className="px-3 py-3">Tax</th>
+                    <th className="px-3 py-3 text-center whitespace-nowrap">Tax deductible</th>
                     <th className="px-6 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredSpending.map((item) => {
-                    const alreadyLinked = linkedSpendingIds.has(item.id);
-                    return (
-                      <tr
-                        key={item.id}
-                        className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
-                      >
-                        <td className="px-6 py-3">
-                          <div className="font-medium text-slate-900 dark:text-white">
-                            {item.item}
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                            <span>{item.category}</span>
-                            {item.notes && (
-                              <>
-                                <span>·</span>
-                                <span className="max-w-[240px] truncate" title={item.notes}>
-                                  {item.notes}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3 text-right tabular-nums text-slate-700 dark:text-slate-200">
-                          {fmt(item.monthlyAmount, item.monthlyAmount % 1 !== 0 ? 2 : 0)}
-                        </td>
-                        <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
-                          {fmt(item.monthlyAmount * 12)}
-                        </td>
-                        <td className="px-3 py-3">
-                          {item.taxDeductible ? (
-                            alreadyLinked ? (
-                              <Badge tone="emerald">Tracked</Badge>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleSendToDeductions(item)}
-                                className="cursor-pointer rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300"
-                              >
-                                + Track
-                              </button>
-                            )
-                          ) : (
-                            <span className="text-xs text-slate-300 dark:text-slate-700">—</span>
+                  {filteredSpending.map((item) => (
+                    <tr
+                      key={item.id}
+                      className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                    >
+                      <td className="px-6 py-3">
+                        <div className="font-medium text-slate-900 dark:text-white">
+                          {item.item}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                          <span>{item.category}</span>
+                          {item.notes && (
+                            <>
+                              <span>·</span>
+                              <span className="max-w-[240px] truncate" title={item.notes}>
+                                {item.notes}
+                              </span>
+                            </>
                           )}
-                        </td>
-                        <td className="px-6 py-3 text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditSpending(item)}
-                              aria-label={`Edit ${item.item}`}
-                              className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteSpending(item.id)}
-                              aria-label={`Delete ${item.item}`}
-                              className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-right tabular-nums text-slate-700 dark:text-slate-200">
+                        {fmt(item.monthlyAmount, item.monthlyAmount % 1 !== 0 ? 2 : 0)}
+                      </td>
+                      <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
+                        {fmt(item.monthlyAmount * 12)}
+                      </td>
+                      <td className="px-3 py-3">
+                        {item.taxDeductible ? (
+                          <Check role="img" aria-label="Yes" className="mx-auto size-4 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <X role="img" aria-label="No" className="mx-auto size-4 text-slate-400" />
+                        )}
+                      </td>
+                      <td className="px-6 py-3 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditSpending(item)}
+                            aria-label={`Edit ${item.item}`}
+                            className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSpending(item.id)}
+                            aria-label={`Delete ${item.item}`}
+                            className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 border-slate-200 bg-slate-50/80 font-bold dark:border-slate-700 dark:bg-slate-800/50">
@@ -651,8 +567,9 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
             By Category
           </h2>
           <div className="space-y-3">
+            {!state.spendingItems.length && <p className="caption">Expenses will be grouped here as you add them.</p>}
             {metrics.spendingByCategory
-              .slice()
+              .filter(cat => cat.itemCount > 0)
               .sort((a, b) => b.yearly - a.yearly)
               .map((cat, idx) => {
                 const active = selectedCategory === cat.category;
@@ -711,7 +628,7 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
         <form onSubmit={handleSaveSpending} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <FieldLabel label="Category">
-              <select
+              <Select
                 value={spCategory}
                 onChange={(e) => setSpCategory(e.target.value)}
                 className={inputClass}
@@ -722,7 +639,7 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                   </option>
                 ))}
                 <option value="__new__">+ New custom category...</option>
-              </select>
+              </Select>
             </FieldLabel>
             <FieldLabel label="Item name">
               <input
@@ -756,12 +673,7 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                 min="0"
                 step="0.01"
                 value={spMonthly}
-                onChange={(e) => {
-                  setSpMonthly(e.target.value);
-                  const n = Number(e.target.value);
-                  setSpYearly(Number.isFinite(n) && e.target.value !== '' ? String(Number((n * 12).toFixed(2))) : '');
-                }}
-                placeholder="0.00"
+                onChange={(e) => setSpMonthly(e.target.value)}
                 className={`${inputClass} tabular-nums`}
                 required
               />
@@ -771,13 +683,9 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                 type="number"
                 min="0"
                 step="0.01"
-                value={spYearly}
-                onChange={(e) => {
-                  setSpYearly(e.target.value);
-                  const n = Number(e.target.value);
-                  setSpMonthly(Number.isFinite(n) && e.target.value !== '' ? String(Number((n / 12).toFixed(2))) : '');
-                }}
-                placeholder="0.00"
+                value={spMonthly === '' ? '' : Number((Number(spMonthly) * 12).toFixed(2))}
+                readOnly
+                title="Calculated from the monthly amount"
                 className={`${inputClass} tabular-nums`}
               />
             </FieldLabel>
@@ -832,7 +740,7 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
               />
             </FieldLabel>
             <FieldLabel label="Owner">
-              <select
+              <Select
                 value={incOwner}
                 onChange={(e) => setIncOwner(e.target.value)}
                 className={inputClass}
@@ -843,7 +751,7 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                     {m.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </FieldLabel>
           </div>
 
@@ -854,11 +762,7 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                 min="0"
                 step="0.01"
                 value={incMonthly}
-                onChange={(e) => {
-                  setIncMonthly(e.target.value);
-                  const n = Number(e.target.value);
-                  setIncYearly(Number.isFinite(n) && e.target.value !== '' ? String(Number((n * 12).toFixed(2))) : '');
-                }}
+                onChange={(e) => setIncMonthly(e.target.value)}
                 className={`${inputClass} tabular-nums`}
                 required
               />
@@ -868,12 +772,9 @@ export function BudgetView({ state, metrics, onUpdateState, onNavigate }: Budget
                 type="number"
                 min="0"
                 step="0.01"
-                value={incYearly}
-                onChange={(e) => {
-                  setIncYearly(e.target.value);
-                  const n = Number(e.target.value);
-                  setIncMonthly(Number.isFinite(n) && e.target.value !== '' ? String(Number((n / 12).toFixed(2))) : '');
-                }}
+                value={incMonthly === '' ? '' : Number((Number(incMonthly) * 12).toFixed(2))}
+                readOnly
+                title="Calculated from the monthly amount"
                 className={`${inputClass} tabular-nums`}
               />
             </FieldLabel>

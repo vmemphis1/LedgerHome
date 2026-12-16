@@ -53,7 +53,6 @@ function createSyntheticTestHousehold(): HouseholdState {
     ],
     portfolioPlan: {
       ...base.portfolioPlan,
-      lumpSumAtStart: 20000,
       amountInvestedPerYear: 12000,
     },
   };
@@ -72,6 +71,22 @@ describe('Import / Export Utilities', () => {
     expect(Math.round(computeHouseholdMetrics(restored).netWorth)).toBe(
       Math.round(computeHouseholdMetrics(synthetic).netWorth)
     );
+  });
+
+  it('preserves a named, symbol-free plan and its schedule in Excel', () => {
+    const state = createSyntheticTestHousehold();
+    state.portfolioPlan.projectionYears = 7;
+    state.portfolioPlan.purchasesPerYear = 26;
+    state.etfTargets = state.etfTargets.map((item, i) => ({
+      ...item, ticker: '', name: i ? 'International shares' : 'Bonds',
+    }));
+    const wb = buildHouseholdWorkbook(state);
+    expect(JSON.stringify(wb.Sheets)).not.toMatch(/deposit guarantee|not guaranteed/i);
+    const result = importHouseholdFromWorkbook(wb);
+    expect(result.etfTargets.map(item => item.name)).toEqual(['Bonds', 'International shares']);
+    expect(result.portfolioPlan).toEqual(state.portfolioPlan);
+    expect(computeHouseholdMetrics(result).projection[7].etfTotal)
+      .toBeCloseTo(computeHouseholdMetrics(state).projection[7].etfTotal);
   });
 
   it('round-trips HouseholdState through 7-tab Excel workbook (.xlsx)', () => {
@@ -125,4 +140,51 @@ describe('importHouseholdFile', () => {
     await importHouseholdFile(hostile);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
+});
+
+describe('Portfolio compatibility', () => {
+  it('links old holdings by symbol and drops retired deposit settings without adjusting cash interest', () => {
+    const legacy = createSyntheticTestHousehold();
+    legacy.etfTargets[0].ticker = 'vti';
+    const restored = parseHouseholdJson(JSON.stringify({
+      ...legacy,
+      portfolioPlan: { ...legacy.portfolioPlan, useHoldingsSumForCurrentValue: false, lumpSumAtStart: 50000 },
+      balanceSheetSettings: { ...legacy.balanceSheetSettings, deductLumpSumFromInterest: true },
+    }));
+    expect(restored.etfTargets[0].holdingId).toBe('hd1');
+    expect(JSON.stringify(restored)).not.toMatch(/lumpSum|useHoldingsSum/i);
+    const metrics = computeHouseholdMetrics(restored);
+    expect(metrics.savingsInterestYearly).toBe(5000);
+    expect(metrics.projection[0].etfValues.etf1).toBe(10000);
+    expect(metrics.projection[0].totalPaidIn).toBe(0);
+  });
+
+  it('keeps current values and investment links across Excel export and import', () => {
+    const state = createSyntheticTestHousehold();
+    state.currentHoldings[0].currentValue = 12750;
+    state.etfTargets[1].holdingId = state.currentHoldings[0].id;
+    const wb = buildHouseholdWorkbook(state);
+    expect(JSON.stringify(wb.Sheets)).not.toMatch(/lump sum/i);
+    const restored = importHouseholdFromWorkbook(wb);
+    expect(restored.currentHoldings[0].currentValue).toBe(12750);
+    expect(restored.etfTargets[1].holdingId).toBe(restored.currentHoldings[0].id);
+    const m = computeHouseholdMetrics(restored);
+    expect(m.netWorth).toBe(computeHouseholdMetrics(state).netWorth);
+    expect(m.projection[5].etfTotal).toBeCloseTo(computeHouseholdMetrics(state).projection[5].etfTotal);
+  });
+});
+
+it('moves old manual deductions into the ledger once and exports the applied amount', () => {
+  const state = createSyntheticTestHousehold();
+  state.taxDeductions[0].financialYear = state.rates.financialYear;
+  state.members[0].otherDeductions = 750;
+  const imported = parseHouseholdJson(JSON.stringify(state));
+  const reopened = parseHouseholdJson(JSON.stringify(imported));
+  expect(reopened.taxDeductions).toHaveLength(2);
+  expect(computeHouseholdMetrics(reopened).memberTax[0].workRelatedDeductions).toBe(1150);
+  const workbook = buildHouseholdWorkbook(reopened);
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets.Tax, { header: 1 });
+  expect(rows.find(row => row[0] === 'Deductions')).toEqual(['Deductions', 1150, 1000, 2150]);
+  const restored = importHouseholdFromWorkbook(workbook);
+  expect(computeHouseholdMetrics(restored).householdDeductions).toBe(2150);
 });
