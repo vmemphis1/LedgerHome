@@ -2,6 +2,54 @@
 
 LedgerHome keeps a personal or household finance workbook in your browser. Create it once, then update your income, expenses, holdings and balances as they change. The app reopens the last workbook you used.
 
+## Screenshots
+
+![LedgerHome Overview showing monthly cash flow, net worth, spending and investment projections](docs/screenshots/overview.png)
+
+Screenshots use a fictional household.
+
+<details>
+<summary>Budget</summary>
+
+![Budget with household income, recurring expenses and spending by category](docs/screenshots/budget.png)
+
+</details>
+
+<details>
+<summary>Balance sheet</summary>
+
+![Balance sheet with assets, liabilities and cash by bank](docs/screenshots/balance-sheet.png)
+
+</details>
+
+<details>
+<summary>Investment plan</summary>
+
+![Investment plan with a portfolio projection, contribution schedule and holdings](docs/screenshots/portfolio.png)
+
+</details>
+
+<details>
+<summary>Tax &amp; Super</summary>
+
+![Tax and Super with member settings and the household tax and cash flow breakdown](docs/screenshots/tax.png)
+
+</details>
+
+<details>
+<summary>Deductions</summary>
+
+![Deductions ledger with claimable amounts and totals by person](docs/screenshots/deductions.png)
+
+</details>
+
+<details>
+<summary>Analytics</summary>
+
+![Analytics charts for cash flow, spending, tax, net worth and investments](docs/screenshots/graphs.png)
+
+</details>
+
 ## Working across tax years
 
 Use **Settings → Tax year** to change the rates and deductions used in estimates. Each year retains its own rates and receipts. A newly selected year starts with the rates you were viewing. Check those values in **Settings**. The included Australian preset is for 2026–27.
