@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Cell, Pie, PieChart, Tooltip } from 'recharts';
 import type { ComputedHouseholdMetrics, HouseholdState } from '../../types/finance';
 import { formatCurrency, formatPercent } from '../../utils/format';
-import { Card, PageHeader } from '../ui/Primitives';
+import { Card, PageHeader, Select } from '../ui/Primitives';
 import { ProjectionChart } from '../ui/ProjectionChart';
 
 export type NavTab = 'overview' | 'graphs' | 'budget' | 'tax' | 'deductions' | 'balance_sheet' | 'portfolio' | 'rates';
@@ -42,9 +42,9 @@ export function OverviewView({ state, metrics: m, onNavigate }: OverviewViewProp
         <Card padding={false}>
           <div className="report-heading">
             <h2>Cash flow</h2>
-            <select className="period" aria-label="Cash flow period" value={monthly ? 'month' : 'year'} onChange={e => setMonthly(e.target.value === 'month')}>
+            <Select className="period" aria-label="Cash flow period" value={monthly ? 'month' : 'year'} onChange={e => setMonthly(e.target.value === 'month')}>
               <option value="month">Monthly</option><option value="year">Yearly</option>
-            </select>
+            </Select>
           </div>
           <div className="report-body">
             <div className="flex flex-wrap items-baseline justify-between gap-2">

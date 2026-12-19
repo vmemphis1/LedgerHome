@@ -13,6 +13,7 @@ import {
   Button,
   Card,
   EmptyState,
+  Select,
   FieldLabel,
   inputClass,
   NumberField,
@@ -235,7 +236,7 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
                     </FieldLabel>
 
                     <FieldLabel label="Extra Super Strategy">
-                      <select
+                      <Select
                         value={member.extraSuperMode}
                         onChange={(e) =>
                           updateMember(member.id, {
@@ -248,7 +249,7 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
                           Auto-fill cap ({fmt(mt.maxExtraConcessionalSuper)})
                         </option>
                         <option value="custom">Custom amount</option>
-                      </select>
+                      </Select>
                     </FieldLabel>
 
                     {member.extraSuperMode === 'custom' && (
