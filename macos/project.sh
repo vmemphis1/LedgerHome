@@ -35,3 +35,6 @@ prepare() {
 serve() {
   exec node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port "$PORT" --strictPort
 }
+
+# On a Raspberry Pi, pi/install.sh installs these first.
+PI_NEEDS="node"

@@ -98,6 +98,23 @@ After that, open LedgerHome from Spotlight or the Dock. It starts in the backgro
 - If you move or rename the project folder, double-click `install-app.command` again.
 - `npm run dev` needs the same address, so quit the app before you start the development server.
 
+### Raspberry Pi
+
+You can run LedgerHome on a Raspberry Pi and use it from your other devices over [Tailscale](https://tailscale.com). It needs the 64-bit version of Raspberry Pi OS. On the Pi, open Terminal and run:
+
+```bash
+git clone https://github.com/vmemphis1/LedgerHome.git
+cd LedgerHome
+bash pi/install.sh
+```
+
+The script installs what LedgerHome needs and sets up Tailscale if it isn't there yet. If the Pi isn't signed in to Tailscale, it shows a link. Open the link on any device and sign in. Then it starts LedgerHome as a service that starts by itself whenever the Pi turns on, and shares port 5173 with your Tailscale network only. When it's finished, it shows the address to open, such as `http://raspberrypi:5173/`.
+
+- Your browser keeps workbooks separately for each address, so they won't appear at the Pi's address by themselves. Use **Settings → Back up all years** where they are now, then import the backup at the Pi's address. Each browser still keeps its own copy.
+- To see what the service is doing, run `journalctl -fu ledgerhome` on the Pi.
+- To update, run `git pull` in the project folder, then `bash pi/install.sh` again.
+- To stop it for good, run `sudo systemctl disable --now ledgerhome` and `sudo tailscale serve --tcp 5173 off`.
+
 ### Scripts
 
 | Command | Description |
