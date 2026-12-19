@@ -86,6 +86,18 @@ npm run dev
 
 Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/) in your browser, then choose **Create workbook** or **Import workbook**.
 
+### Mac app
+
+To open LedgerHome like any other app, without keeping a Terminal window open, double-click `install-app.command` in the project folder once. It adds LedgerHome to the Applications folder in your home folder and opens it.
+
+After that, open LedgerHome from Spotlight or the Dock. It starts in the background and opens [http://127.0.0.1:5173/](http://127.0.0.1:5173/) in your browser when it's ready. This is the same address `npm run dev` uses, so your workbooks are all still there. Click the Dock icon to bring the page back if you close it. When you're finished, right-click the Dock icon and choose **Quit**, and LedgerHome stops in the background too.
+
+- The first start installs everything LedgerHome needs and builds it, which can take a few minutes. It builds again by itself after you update the code.
+- If something goes wrong, LedgerHome shows a message with a **Show Log** button. The log is kept in `~/Library/Logs/LedgerHome.log`.
+- The first time it opens, your Mac may ask whether LedgerHome can use the folder the project is in. Choose **Allow**.
+- If you move or rename the project folder, double-click `install-app.command` again.
+- `npm run dev` needs the same address, so quit the app before you start the development server.
+
 ### Scripts
 
 | Command | Description |
