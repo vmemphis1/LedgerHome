@@ -110,7 +110,7 @@ bash pi/install.sh
 
 The script installs what LedgerHome needs and sets up Tailscale if it isn't there yet. If the Pi isn't signed in to Tailscale, it shows a link. Open the link on any device and sign in. Then it starts LedgerHome as a service that starts by itself whenever the Pi turns on, and shares port 5173 with your Tailscale network only. When it's finished, it shows the address to open, such as `http://raspberrypi:5173/`.
 
-- Your browser keeps workbooks separately for each address, so they won't appear at the Pi's address by themselves. Use **Settings → Back up all years** where they are now, then import the backup at the Pi's address. Each browser still keeps its own copy.
+- Your browser keeps workbooks separately for each address, so they won't appear at the Pi's address by themselves. Use **Settings → Back up all years** where they are now, then import the backup at the Pi's address. If you have more than one workbook, do this for each one. Each browser still keeps its own copy.
 - To see what the service is doing, run `journalctl -fu ledgerhome` on the Pi.
 - To update, run `git pull` in the project folder, then `bash pi/install.sh` again.
 - To stop it for good, run `sudo systemctl disable --now ledgerhome` and `sudo tailscale serve --tcp 5173 off`.
