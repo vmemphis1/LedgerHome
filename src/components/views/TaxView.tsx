@@ -1,6 +1,5 @@
 import {
   Plus,
-  Scale,
   ShieldAlert,
   ShieldCheck,
   Users,
@@ -36,15 +35,6 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
     onUpdateState((prev) => ({
       ...prev,
       members: prev.members.map((m) => (m.id === id ? { ...m, ...patch } : m)),
-    }));
-  };
-
-  const splitInterestEvenly = () => {
-    if (state.members.length === 0) return;
-    const share = Number((100 / state.members.length).toFixed(2));
-    onUpdateState((prev) => ({
-      ...prev,
-      members: prev.members.map((m) => ({ ...m, savingsInterestSharePct: share })),
     }));
   };
 
@@ -84,12 +74,6 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
         title={`Tax & Super · ${state.rates.financialYear}`}
         actions={
           <>
-            {state.members.length > 1 && (
-              <Button variant="secondary" size="sm" onClick={splitInterestEvenly}>
-                <Scale className="h-3.5 w-3.5" />
-                Split Interest Evenly
-              </Button>
-            )}
             <Button variant="secondary" size="sm" onClick={() => onNavigate('rates')}>
               Edit Rates
             </Button>
@@ -216,25 +200,6 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
                         className={`${inputClass} tabular-nums`}
                       />
                     </FieldLabel>
-
-                    <FieldLabel label="Savings Interest Share (%)">
-                      <NumberField
-                        min="0"
-                        max="100"
-                        step="5"
-                        value={member.savingsInterestSharePct}
-                        onChange={(e) =>
-                          updateMember(member.id, {
-                            savingsInterestSharePct: Math.max(
-                              0,
-                              Math.min(100, Number(e.target.value) || 0)
-                            ),
-                          })
-                        }
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </FieldLabel>
-
                     <FieldLabel label="Extra Super Strategy">
                       <Select
                         value={member.extraSuperMode}

@@ -132,9 +132,8 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
   const taxBrackets = computeTaxBrackets(rates.taxBrackets);
 
   // --- 1. Balance Sheet Totals ---
-  const totalCashInBank = state.assets
-    .filter((a) => a.category === 'Cash')
-    .reduce((sum, a) => sum + Math.max(0, a.value), 0);
+  const cashAssets = state.assets.filter((a) => a.category === 'Cash');
+  const totalCashInBank = cashAssets.reduce((sum, a) => sum + Math.max(0, a.value), 0);
 
   const totalSuper = state.assets
     .filter((a) => a.category === 'Super')
@@ -225,7 +224,7 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
   const totalClaimableDeductionsHousehold = [...itemisedByPerson.values()].reduce((sum, n) => sum + n, 0);
 
   // --- 5. Member Tax & Super Calculations ---
-  // Normalize savings interest shares
+  // Keep the saved allocation for joint custom income.
   const totalSharePct = members.reduce((s, m) => s + Math.max(0, m.savingsInterestSharePct), 0);
   const normalizedShares = new Map<string, number>();
   for (const m of members) {
@@ -236,8 +235,19 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
     }
   }
 
-  // Super balances per member from Balance Sheet
   const memberIds = new Set(members.map(m => m.id));
+  const individuallyOwnedCash = new Map<string, number>();
+  let sharedCash = 0;
+  for (const asset of cashAssets) {
+    const balance = Math.max(0, asset.value);
+    if (memberIds.has(asset.owner) && asset.owner !== 'Joint') {
+      individuallyOwnedCash.set(asset.owner, (individuallyOwnedCash.get(asset.owner) ?? 0) + balance);
+    } else {
+      sharedCash += balance;
+    }
+  }
+
+  // Super balances per member from Balance Sheet
   const memberSuperBalance = new Map<string, number>();
   for (const asset of state.assets) {
     if (asset.category === 'Super' && memberIds.has(asset.owner)) {
@@ -247,7 +257,9 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
 
   // First pass: taxable income & income for surcharge test per member
   const preliminary = members.map((m) => {
-    const share = normalizedShares.get(m.id) ?? 0;
+    const equalShare = 1 / members.length;
+    const ownedCash = (individuallyOwnedCash.get(m.id) ?? 0) + sharedCash * equalShare;
+    const share = totalCashInBank > 0 ? ownedCash / totalCashInBank : equalShare;
     const memberSavingsInterest = savingsInterestYearly * share;
 
     // Custom taxable incomes assigned to this member (or joint split by share)
@@ -258,7 +270,7 @@ export function computeHouseholdMetrics(state: HouseholdState): ComputedHousehol
       if (inc.ownerId === m.id) {
         otherTaxableIncome += yearly;
       } else if (inc.ownerId === 'joint') {
-        otherTaxableIncome += yearly * share;
+        otherTaxableIncome += yearly * (normalizedShares.get(m.id) ?? 0);
       }
     }
 

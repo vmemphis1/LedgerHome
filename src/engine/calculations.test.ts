@@ -37,6 +37,22 @@ describe('Financial Calculation Engine', () => {
     expect(Math.round(yr1)).toBe(Math.round(100000 * 1.06 + expectedAnnuity));
   });
 
+  it('allocates taxable savings interest by Balance Sheet cash ownership', () => {
+    const state = createBlankHousehold('Ownership test', [{ name: 'Alex' }, { name: 'Sam' }]);
+    const [alex, sam] = state.members;
+    alex.savingsInterestSharePct = 0;
+    sam.savingsInterestSharePct = 100;
+    state.balanceSheetSettings.savingsInterestRate = 0.05;
+    state.assets = [
+      { id: 'joint', name: 'Joint savings', category: 'Cash', owner: 'Joint', value: 20000 },
+      { id: 'personal', name: 'Personal savings', category: 'Cash', owner: alex.id, value: 10000 },
+    ];
+
+    const metrics = computeHouseholdMetrics(state);
+    expect(metrics.memberTax.map((member) => member.savingsInterest)).toEqual([1000, 500]);
+    expect(metrics.savingsInterestYearly).toBe(1500);
+  });
+
   it('verifies full end-to-end two-person household calculations', () => {
     const fixture: HouseholdState = {
       ...createBlankHousehold('Test Household'),
