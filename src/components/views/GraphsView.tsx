@@ -37,7 +37,7 @@ export function GraphsView({ state, metrics }: GraphsViewProps) {
   const [cashFlowMode, setCashFlowMode] = useState<'bar' | 'donut'>('bar');
   const [spendingMode, setSpendingMode] = useState<'donut' | 'bar' | 'ranked'>('donut');
   const [taxMemberMode, setTaxMemberMode] = useState<'stacked' | 'grouped'>('stacked');
-  const [wealthMode, setWealthMode] = useState<'composition' | 'comparison' | 'banks'>('composition');
+  const [wealthMode, setWealthMode] = useState<'composition' | 'comparison'>('composition');
   const [projectionMode, setProjectionMode] = useState<'growth' | 'by_etf' | 'lines'>('growth');
   const [holdingsMode, setHoldingsMode] = useState<'current' | 'etf_target'>('etf_target');
 
@@ -148,22 +148,6 @@ export function GraphsView({ state, metrics }: GraphsViewProps) {
     { name: 'Total Liabilities', value: metrics.totalLiabilities, fill: '#E11D48' },
     { name: 'Net Worth', value: metrics.netWorth, fill: '#4F46E5' },
   ];
-
-  const bankBalanceData = useMemo(() => {
-    const rows = metrics.bankAllocations.map((b) => ({
-      name: b.bankName || 'Unnamed',
-      allocated: b.amount,
-      unallocated: 0,
-    }));
-    if (metrics.cashNotYetSplitByBank > 0) {
-      rows.push({
-        name: 'Not yet split',
-        allocated: 0,
-        unallocated: metrics.cashNotYetSplitByBank,
-      });
-    }
-    return rows;
-  }, [metrics.bankAllocations, metrics.cashNotYetSplitByBank]);
 
   const projectionChartData = useMemo(
     () =>
@@ -524,11 +508,11 @@ export function GraphsView({ state, metrics }: GraphsViewProps) {
           </div>
         </Card>
 
-        {/* CHART 5: Net Worth & Cash by bank */}
+        {/* CHART 5: Assets & Net Worth */}
         <Card>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Net Worth &amp; Cash balances
+              Assets &amp; Net Worth
             </h2>
             <SegmentedControl
               size="xs"
@@ -537,7 +521,6 @@ export function GraphsView({ state, metrics }: GraphsViewProps) {
               options={[
                 { value: 'composition', label: 'Assets' },
                 { value: 'comparison', label: 'Net Worth' },
-                { value: 'banks', label: 'Bank balances' },
               ]}
             />
           </div>
@@ -564,7 +547,7 @@ export function GraphsView({ state, metrics }: GraphsViewProps) {
                     <Tooltip formatter={(val: number) => [fmt(val), 'Asset Value']} />
                     <Legend wrapperStyle={{ fontSize: '11px' }} />
                   </PieChart>
-                ) : wealthMode === 'comparison' ? (
+                ) : (
                   <BarChart
                     data={assetsVsLiabilitiesData}
                     margin={{ top: 10, right: 12, left: 0, bottom: 4 }}
@@ -578,23 +561,6 @@ export function GraphsView({ state, metrics }: GraphsViewProps) {
                         <Cell key={idx} fill={entry.fill} />
                       ))}
                     </Bar>
-                  </BarChart>
-                ) : bankBalanceData.length > 0 ? (
-                  <BarChart
-                    data={bankBalanceData}
-                    margin={{ top: 10, right: 12, left: 0, bottom: 4 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.15} vertical={false} />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis tickFormatter={(v) => fmt(v, true)} tick={{ fontSize: 11 }} />
-                    <Tooltip formatter={(val: number, name: string) => [fmt(val), name]} />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    <Bar dataKey="allocated" name="Cash" stackId="a" fill="#10B981" />
-                    <Bar dataKey="unallocated" name="Not Yet Split" stackId="a" fill="#94A3B8" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                ) : (
-                  <BarChart data={[]}>
-                    <XAxis />
                   </BarChart>
                 )}
               </ResponsiveContainer>

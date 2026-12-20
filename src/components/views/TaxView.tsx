@@ -267,20 +267,6 @@ export function TaxView({ state, metrics, onUpdateState, onNavigate }: TaxViewPr
                         />
                       </FieldLabel>
                     )}
-
-                    <FieldLabel label={`Hospital Cover (${sym}/yr)`}>
-                      <NumberField
-                        min="0"
-                        step="50"
-                        value={member.hospitalCoverPremiumYearly}
-                        onChange={(e) =>
-                          updateMember(member.id, {
-                            hospitalCoverPremiumYearly: Math.max(0, Number(e.target.value) || 0),
-                          })
-                        }
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </FieldLabel>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800">
