@@ -172,7 +172,7 @@ export function OnboardingView({ onCreateWorkspace }: OnboardingViewProps) {
               <Upload size={16} /> Import workbook
             </Button>
             {importError && <p role="alert" className="text-rose-600">{importError}</p>}
-            <p className="border-t border-slate-300 pt-4 text-slate-500 dark:text-slate-400">Changes are saved in this browser. Download a backup in Settings before moving devices.</p>
+            <p className="border-t border-slate-300 pt-4 text-slate-500 dark:text-slate-400">Workbooks are saved by LedgerHome, so every device that opens it sees the same ones. Download a backup in Settings to keep your own copy.</p>
           </aside>
         </div>
       </main>

@@ -7,6 +7,9 @@ npm-debug.log*
 node_modules
 dist
 dist-ssr
+
+# Saved workbooks (see server/workbookStore.ts)
+data/
 *.local
 
 # Editor
