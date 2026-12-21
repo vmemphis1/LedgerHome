@@ -1,6 +1,6 @@
 # LedgerHome
 
-LedgerHome keeps a personal or household finance workbook in your browser. Create it once, then update your income, expenses, holdings and balances as they change. The app reopens the last workbook you used.
+LedgerHome keeps a personal or household finance workbook on the computer that runs it, so every device that opens it sees the same workbook. Create it once, then update your income, expenses, holdings and balances as they change. The app reopens the last workbook you used.
 
 ## Screenshots
 
@@ -67,7 +67,11 @@ Your budget, people, assets, debts, currency and investment plan stay live acros
 
 ## Storage and backups
 
-Changes are saved in this browser. Use **Settings → Back up all years** to keep a complete JSON backup before changing browsers or clearing site data. Excel exports are seven-sheet reports using the selected rates and include the deductions ledger. Compatible older Excel and JSON files are supported. Imports open a separate copy so existing data stays accessible through the workbook selector.
+Changes are saved in `data/workbooks.json` in the project folder, on the computer that runs LedgerHome. Every browser and device that opens it sees the same workbooks, and each browser also keeps a copy so it can keep working if the connection drops for a moment. Each save keeps the previous version as `data/workbooks.json.bak`. To keep the file somewhere else, set the `LEDGERHOME_DATA_DIR` environment variable to a folder.
+
+If two devices change the same workbook before either has seen the other's change, both versions are kept, and the second one is named with "(this device)" at the end.
+
+Use **Settings → Back up all years** to keep a complete JSON backup somewhere else, such as another computer. Excel exports are seven-sheet reports using the selected rates and include the deductions ledger. Compatible older Excel and JSON files are supported. Imports open a separate copy so existing data stays accessible through the workbook selector.
 
 ## Getting Started
 
@@ -98,6 +102,25 @@ After that, open LedgerHome from Spotlight or the Dock. It starts in the backgro
 - If you move or rename the project folder, double-click `install-app.command` again.
 - `npm run dev` needs the same address, so quit the app before you start the development server.
 
+### Raspberry Pi
+
+You can run LedgerHome on a Raspberry Pi and use it from your other devices over [Tailscale](https://tailscale.com). It needs the 64-bit version of Raspberry Pi OS. On the Pi, open Terminal and run:
+
+```bash
+git clone https://github.com/vmemphis1/LedgerHome.git
+cd LedgerHome
+bash pi/install.sh
+```
+
+The script installs what LedgerHome needs and sets up Tailscale if it isn't there yet. If the Pi isn't signed in to Tailscale, it shows a link. Open the link on any device and sign in. Then it starts LedgerHome as a service that starts by itself whenever the Pi turns on, and shares port 5173 with your Tailscale network only. When it's finished, it shows the address to open, such as `http://raspberrypi:5173/`.
+
+- Workbooks are saved on the Pi, so every device that opens the Pi's address sees the same ones. To bring your existing workbooks across, use **Settings → Back up all years** where they are now, then import the backup once at the Pi's address, from any device. If you have more than one workbook, do this for each one.
+- The Mac app keeps its own workbooks on your Mac, separate from the Pi's. Once you've moved across, use the Pi's address on your Mac too.
+- The workbooks are in `data/workbooks.json` in the project folder on the Pi. To keep a copy off the Pi, download a backup now and then, or copy that file to your Mac.
+- To see what the service is doing, run `journalctl -fu ledgerhome` on the Pi.
+- To update, run `git pull` in the project folder, then `bash pi/install.sh` again.
+- To stop it for good, run `sudo systemctl disable --now ledgerhome` and `sudo tailscale serve --tcp 5173 off`.
+
 ### Scripts
 
 | Command | Description |
@@ -115,6 +138,7 @@ After that, open LedgerHome from Spotlight or the Dock. It starts in the backgro
 **Stack**: React 19 · TypeScript · Vite · Tailwind CSS v4 · Recharts · SheetJS (`xlsx`) · Lucide Icons · Vitest
 
 ```text
+server/                   # Saves workbooks for every device (a Vite server plugin)
 src/
 ├── components/
 │   ├── ui/               # Reusable cards, modals, buttons, segmented controls
@@ -122,7 +146,7 @@ src/
 │   └── OnboardingView.tsx
 ├── data/                 # Default tax/super rates & blank household factory
 ├── engine/               # Pure financial calculation engine + Vitest suite
-├── storage/              # localStorage workspace & theme persistence
+├── storage/              # Workbook syncing with the server, browser copy & theme
 ├── types/                # TypeScript domain models
 └── utils/                # Formatting + JSON / 7-tab .xlsx import & export
 ```

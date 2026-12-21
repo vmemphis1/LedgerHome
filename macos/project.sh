@@ -12,7 +12,7 @@ APP_URL="http://127.0.0.1:5173/"
 HEALTH_MATCH="LedgerHome"
 
 # Settings from your Terminal that install-app.command copies into the app.
-SAVE_VARS=""
+SAVE_VARS="LEDGERHOME_DATA_DIR"
 
 prepare() {
   need node "Node.js isn't installed. Install Node.js 20 or newer from nodejs.org, then open LedgerHome again."
@@ -35,3 +35,6 @@ prepare() {
 serve() {
   exec node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port "$PORT" --strictPort
 }
+
+# On a Raspberry Pi, pi/install.sh installs these first.
+PI_NEEDS="node"

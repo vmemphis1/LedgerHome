@@ -10,6 +10,7 @@ import {
   type PersistedAppStore,
   type ThemeMode,
 } from './storage/workspaceStore';
+import { useWorkbookSync } from './storage/workbookSync';
 import { OnboardingView } from './components/OnboardingView';
 import { OverviewView, type NavTab } from './components/views/OverviewView';
 import { GraphsView } from './components/views/GraphsView';
@@ -51,6 +52,15 @@ export function App() {
     setSaved(savePersistedStore(store));
   }, [store]);
 
+  const sync = useWorkbookSync(store.workspaces, (workspaces) => {
+    setStore((prev) => ({
+      workspaces,
+      activeWorkspaceId: workspaces.some((w) => w.id === prev.activeWorkspaceId)
+        ? prev.activeWorkspaceId
+        : workspaces[0]?.id ?? null,
+    }));
+  });
+
   const activeWorkspace = useMemo(
     () => store.workspaces.find((w) => w.id === store.activeWorkspaceId) ?? store.workspaces[0] ?? null,
     [store]
@@ -82,7 +92,7 @@ export function App() {
   };
 
   const handleDeleteWorkspaceById = (id: string) => {
-    if (!window.confirm("Delete this workbook and all its tax years from this browser?")) return;
+    if (!window.confirm('Delete this workbook and all its tax years? It is removed from every device that opens LedgerHome.')) return;
     setStore((prev) => {
       const remaining = prev.workspaces.filter((w) => w.id !== id);
       const nextActive =
@@ -94,6 +104,14 @@ export function App() {
     });
     setActiveTab('overview');
   };
+
+  if (!sync.ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+        Loading workbooks…
+      </div>
+    );
+  }
 
   if (!activeWorkspace || !metrics) {
     return (
@@ -154,6 +172,22 @@ export function App() {
         </div>
       </header>
       {!saved && <p role="alert" className="bg-rose-50 p-3 text-center text-sm text-rose-700">Save failed. Download a backup in Settings.</p>}
+      {sync.status === 'offline' && (
+        <p role="status" className="bg-amber-50 p-3 text-center text-sm text-amber-800">
+          Can't reach LedgerHome's server. Changes are kept in this browser and saved when it's back.
+        </p>
+      )}
+      {sync.status === 'unavailable' && (
+        <p role="status" className="bg-amber-50 p-3 text-center text-sm text-amber-800">
+          This server doesn't store workbooks, so changes are saved in this browser only.
+        </p>
+      )}
+      {sync.notice && (
+        <div role="alert" className="flex items-center justify-center gap-3 bg-sky-50 p-3 text-center text-sm text-sky-800">
+          <span>{sync.notice}</span>
+          <button className="font-semibold underline" onClick={sync.dismissNotice}>Dismiss</button>
+        </div>
+      )}
       <main key={activeWorkspace.id + activeWorkspace.rates.financialYear} className="frame pb-8">
         {activeTab === 'overview' && (
           <OverviewView
