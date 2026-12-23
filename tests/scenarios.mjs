@@ -1,0 +1,124 @@
+// Run the same built Vite preview entry point used by the desktop launcher.
+// Never attach to an existing server, data directory or browser profile.
+import assert from 'node:assert/strict';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+import { preview } from 'vite';
+
+const dir = await mkdtemp(join(tmpdir(), 'ledgerhome-ui-'));
+process.env.LEDGERHOME_DATA_DIR = dir;
+let server, browser;
+try {
+  server = await preview({ preview: { host: '127.0.0.1', port: 5173, strictPort: true, open: false } });
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 950 } });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const button = name => page.getByRole('button', { name, exact: true });
+  const field = name => page.getByLabel(name, { exact: true });
+  const saved = () => page.waitForResponse(r => r.url().endsWith('/api/workbooks') &&
+    r.request().method() === 'PUT' && r.status() === 200);
+  const workbooks = async () => JSON.parse(await readFile(join(dir, 'workbooks.json'), 'utf8')).workspaces;
+  await page.goto('http://127.0.0.1:5173/');
+  await field('Workbook name').fill('Fictional home');
+  await page.getByPlaceholder('Annual salary').fill('80000');
+  await Promise.all([saved(), button('Create workbook').click()]);
+  await button('Settings').click();
+  const year = page.getByRole('combobox', { name: 'Tax year' });
+  await year.waitFor();
+  const alternate = await year.locator('option').evaluateAll(options => options.find(o => !o.selected).value);
+  await Promise.all([saved(), year.selectOption(alternate)]);
+  const [before] = await workbooks();
+  assert.equal(before.savedRates.length, 1);
+  await button('Scenarios').click();
+  await page.getByRole('heading', { name: 'Scenario planner' }).waitFor();
+  const rows = page.getByRole('table', { name: 'Scenario results' }).locator('tbody tr');
+  assert.equal(await rows.count(), 9);
+  assert.match(await rows.first().innerText(), /-\$90,000/);
+  assert.match(await rows.last().innerText(), /No purchase/);
+  await button('Start from workbook').click();
+  assert.equal(await field('Opening cash').inputValue(), '0');
+  await button('Reset example').click();
+  await field('Opening cash').fill('700000');
+  await field('Assumed cap per owner per licence').fill('100000');
+  await page.getByText(/Assumed covered .200,000/).waitFor();
+  await field('Scenario name').fill('Test plan');
+  await Promise.all([saved(), button('Save as new').click()]);
+  const [after] = await workbooks();
+  assert.equal(after.scenarios[0].inputs.cash, 700000);
+  const finances = ({ scenarios, updatedAt, ...rest }) => rest;
+  assert.deepEqual(finances(after), finances(before));
+  await field('Opening cash').fill('800000');
+  assert.equal(await rows.count(), 18);
+  assert.match(await rows.first().innerText(), /130,000/);
+  assert.match(await rows.nth(1).innerText(), /30,000/);
+  await button('ETFs').click();
+  await page.getByRole('columnheader', { name: 'Combined stress' }).waitFor();
+  await page.getByText('ETFs & horizon', { exact: true }).click();
+  await field('Final ETF fall (%)').fill('100');
+  assert.match(await rows.first().innerText(), /\$0\s+\$0$/);
+  await button('Loans').click();
+  assert.equal(await rows.count(), 8);
+  await button('Outcomes').click();
+  await page.getByText('Stress total').waitFor();
+  await page.reload();
+  await button('Scenarios').click();
+  await field('Compare with saved scenario').selectOption({ label: 'Test plan' });
+  await button('Load copy').click();
+  assert.equal(await field('Opening cash').inputValue(), '700000');
+  await button('Settings').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), button('Back up all years (.json)').click()]);
+  const file = join(dir, 'sample.json');
+  await download.saveAs(file);
+  await Promise.all([saved(), page.locator('input[type=file]').setInputFiles(file)]);
+  const [original, copy] = await workbooks();
+  assert.deepEqual(original, after);
+  assert.notEqual(copy.id, original.id);
+  assert.deepEqual(copy.scenarios, original.scenarios);
+  assert.deepEqual(copy.savedRates, original.savedRates);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await button('Open menu').click();
+  await button('Scenarios').click();
+  await page.getByRole('heading', { name: 'Scenario planner' }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await field('Compare with saved scenario').selectOption({ label: 'Test plan' });
+  page.once('dialog', dialog => dialog.accept());
+  await Promise.all([saved(), button('Delete scenario').click()]);
+  const [unchanged, edited] = await workbooks();
+  assert.deepEqual(unchanged, after);
+  assert.deepEqual(edited.scenarios, []);
+  assert.deepEqual(finances(edited), finances(copy));
+  await page.close();
+
+  // Restore the server version immediately before deletion into a separate
+  // directory and open it in a fresh profile, as in the recovery guide.
+  const recovery = join(dir, 'restore');
+  const history = join(dir, '.ledgerhome-history');
+  const previous = JSON.parse(await readFile(join(dir, 'workbooks.json.bak'), 'utf8'));
+  const version = (await readdir(history)).find(name => name.includes('-r' + previous.revision + '-'));
+  await mkdir(recovery);
+  await copyFile(join(history, version), join(recovery, 'workbooks.json'));
+  process.env.LEDGERHOME_DATA_DIR = recovery;
+  await server.close();
+  server = await preview({ preview: { host: '127.0.0.1', port: 5187, strictPort: true, open: false } });
+  const restored = await browser.newPage();
+  restored.setDefaultTimeout(8000);
+  restored.on('pageerror', error => errors.push(error.message));
+  await restored.goto('http://127.0.0.1:5187/');
+  await restored.getByLabel('Open workbook').selectOption(copy.id);
+  await restored.getByRole('button', { name: 'Scenarios' }).click();
+  await restored.getByLabel('Compare with saved scenario').selectOption({ label: 'Test plan' });
+  await restored.getByRole('button', { name: 'Load copy' }).click();
+  assert.equal(await restored.getByLabel('Opening cash').inputValue(), '700000');
+  assert.deepEqual((await workbooks())[1].scenarios, []);
+  assert.deepEqual(errors, []);
+  console.log('Passed desktop and mobile scenario flow, isolation, server saves, JSON import and history recovery.');
+} finally {
+  await browser?.close();
+  await server?.close();
+  await rm(dir, { recursive: true, force: true });
+}
