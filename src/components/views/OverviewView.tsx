@@ -5,7 +5,7 @@ import { formatCurrency, formatPercent } from '../../utils/format';
 import { Card, PageHeader, Select } from '../ui/Primitives';
 import { ProjectionChart } from '../ui/ProjectionChart';
 
-export type NavTab = 'overview' | 'graphs' | 'budget' | 'tax' | 'deductions' | 'balance_sheet' | 'portfolio' | 'scenarios' | 'rates';
+export type NavTab = 'overview' | 'graphs' | 'budget' | 'tax' | 'deductions' | 'balance_sheet' | 'portfolio' | 'rates';
 
 interface OverviewViewProps {
   state: HouseholdState;

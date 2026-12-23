@@ -8,8 +8,6 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), workbookStorePlugin()],
   server: {
     port: 5173,
-    // Keep Vite defaults and prevent serving the data store as static files.
-    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/workbooks.json*', '**/.ledgerhome-history/**'] },
   },
   // EXTRA_ALLOWED_HOSTS adds names the built app may be reached by, separated by commas, for
   // example a Raspberry Pi's Tailscale names. pi/install.sh sets it.

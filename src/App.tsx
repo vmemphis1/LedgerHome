@@ -19,7 +19,6 @@ import { TaxView } from './components/views/TaxView';
 import { TaxDeductionsView } from './components/views/TaxDeductionsView';
 import { BalanceSheetView } from './components/views/BalanceSheetView';
 import { PortfolioView } from './components/views/PortfolioView';
-import { ScenarioView } from './components/views/ScenarioView';
 import { RatesSetupView } from './components/views/RatesSetupView';
 
 const NAV_ITEMS: [NavTab, string][] = [
@@ -28,7 +27,6 @@ const NAV_ITEMS: [NavTab, string][] = [
   ['budget', 'Budget'],
   ['balance_sheet', 'Balance sheet'],
   ['portfolio', 'Investment plan'],
-  ['scenarios', 'Scenarios'],
   ['tax', 'Tax & Super'],
   ['deductions', 'Deductions'],
 ];
@@ -240,10 +238,6 @@ export function App() {
             metrics={metrics}
             onUpdateState={handleUpdateActiveWorkspace}
           />
-        )}
-        {activeTab === 'scenarios' && (
-          <ScenarioView state={activeWorkspace} metrics={metrics}
-            onChange={update => handleUpdateActiveWorkspace(w => ({ ...w, scenarios: update(w.scenarios ?? []) }))} />
         )}
         {activeTab === 'rates' && (
           <RatesSetupView

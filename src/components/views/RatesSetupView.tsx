@@ -300,11 +300,6 @@ export function RatesSetupView({
           )}
         </div>
 
-        <p className="caption mt-3">
-          JSON includes this workbook’s saved scenarios and all years. Imports open as separate copies.
-          Downloads contain private data in plain text. Encrypt your backup before storing it off this device.
-          The server also retains up to ten previous saves, including recently deleted items.
-        </p>
         {importMessage && (
           <div
             className={`mt-3 rounded-xl px-4 py-2.5 text-xs font-medium ${

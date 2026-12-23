@@ -1,4 +1,3 @@
-import { isBackup } from '../storage/workbookSchema';
 import { cleanWorkbook } from '../data/periods';
 import * as XLSX from 'xlsx';
 import type {
@@ -80,9 +79,9 @@ export function exportHouseholdJson(state: HouseholdState): void {
  * Validates and imports a HouseholdState from JSON text.
  */
 export function parseHouseholdJson(jsonText: string): HouseholdState {
-  const parsed: unknown = JSON.parse(jsonText);
-  if (!isBackup(parsed)) {
-    throw new Error('Choose a valid single-workbook LedgerHome JSON backup.');
+  const parsed = JSON.parse(jsonText) as Partial<HouseholdState>;
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Invalid JSON structure.');
   }
   const base = createBlankHousehold(parsed.name || 'Imported Household');
   const now = new Date().toISOString();
@@ -636,7 +635,7 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
 
       if (section === 'assets') {
         const explicitCat = strCell(row[3]) as AssetCategory;
-        let category: AssetCategory = ['Cash', 'Super', 'Investments', 'Property', 'Vehicle', 'Other'].includes(explicitCat) ? explicitCat : 'Other';
+        let category: AssetCategory = explicitCat || 'Other';
         if (!explicitCat) {
           if (c0Lower.includes('cash') || c0Lower.includes('bank') || c0Lower.includes('savings')) category = 'Cash';
           else if (c0Lower.includes('super')) category = 'Super';
