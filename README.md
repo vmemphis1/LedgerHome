@@ -65,13 +65,36 @@ Your budget, people, assets, debts, currency and investment plan stay live acros
 - The workbook treats the balance sheet investment total as including itemised holdings. It uses the larger of that total and the sum of current holding values, so listing the same investments twice does not double their value. Any excess balance sheet value appears as other investments.
 - **Tax & Super** reads the selected year’s **Deductions** ledger. For each person, the workbook uses the greater of $1,000 or their total after deductible percentages, including union fees. Unassigned items are excluded until assigned.
 
+### Scenario planner
+
+Open **Scenarios** to compare paying cash or borrowing to buy now or in one, two or three years against continuing to rent. Start with the fictional figures or choose **Start from workbook**. That button resets the draft and copies opening cash, estimated monthly surplus recalculated without savings interest, and the emergency target. Enter the rent included in your budget, any deposit shares and your own cost and rate assumptions. No bank connections or transactions are involved.
+
+- **Cash flow** shows cash needed to settle, spare cash after reserving emergency cash and an extra settlement buffer, and monthly surplus after replacing rent with ownership costs and loan repayments. Negative spare cash blocks a purchase projection. A reserve warning indicates a shortfall at some point in the model.
+- **Outcomes** compares nominal cash, new ETFs and home value less the outstanding loan at the same horizon. Existing holdings and other debts are excluded. Waiting keeps all money in cash. The model holds expenses flat, compounds the home price annually and credits net cash interest monthly. Enter your own transfer duty and closing costs. Grants, sale costs, inflation and future tax changes are excluded.
+- **Loans** compares level monthly principal and interest payments, with rates held constant at the base or stressed rate. Interest shown accrues only through the comparison horizon. No lending approval, fees or tax benefit is assumed.
+- **ETFs** applies the allocation to spare cash on purchase and positive monthly surplus above reserves thereafter. With no purchase this starts today, keeping only the emergency reserve. The ETF shock is a single fall at the end. Combined stress also lowers the savings rate (minimum zero) and raises the loan rate from the outset. Enter net returns after tax and fees. No ETF sale funds a shortfall.
+- **Cash deposit protection** groups opening deposits by owner and banking licence. Enter each joint owner's share separately and use consistent labels across brands. The default cap is zero. Unknown or unassigned amounts count as exposed. Verify the applicable scheme, eligibility, limits and shared licences independently.
+
+Use **Save as new** to keep a named snapshot of the inputs. Select a saved plan for paired rows or **Load copy** to edit a draft, then save under a different name. Unsaved drafts are discarded on navigation. Saving changes only the workbook's scenario list and update time. Tax years, ledger entries, balances and investment settings stay separate. All projections are illustrative. The workbook's existing tax estimates, including its deduction assumptions, have not been independently verified for this planner.
+
 ## Storage and backups
 
-Changes are saved in `data/workbooks.json` in the project folder, on the computer that runs LedgerHome. Every browser and device that opens it sees the same workbooks, and each browser also keeps a copy so it can keep working if the connection drops for a moment. Each save keeps the previous version as `data/workbooks.json.bak`. To keep the file somewhere else, set the `LEDGERHOME_DATA_DIR` environment variable to a folder.
+LedgerHome stores all workbooks in `data/workbooks.json` on the host. Set `LEDGERHOME_DATA_DIR` to use a private directory outside the served project. Keep it out of `public/`, `dist/`, shared folders and source control. Anyone with access to the running app can see and change its workbooks. Restrict access to trusted devices. Browsers retain local copies, including offline edits. Concurrent edits can produce a second workbook marked “(this device)”.
 
-If two devices change the same workbook before either has seen the other's change, both versions are kept, and the second one is named with "(this device)" at the end.
+### Make and verify an independent backup
 
-Use **Settings → Back up all years** to keep a complete JSON backup somewhere else, such as another computer. Excel exports are seven-sheet reports using the selected rates and include the deductions ledger. Compatible older Excel and JSON files are supported. Imports open a separate copy so existing data stays accessible through the workbook selector.
+1. Let edits sync. In **Settings → Back up all years**, download one JSON file per workbook. It includes saved scenarios, rates and deductions for all years. Excel is a report and omits saved scenarios.
+2. The server files, browser data and downloads contain private financial information. Keep dated copies on encrypted storage away from the host. Encrypt before sending anything off device, keep the recovery key separately and protect or remove plaintext downloads. Avoid sending files to chat, email, issue trackers or public links. LedgerHome does not encrypt or upload backups for you.
+3. Test the backup periodically on a trusted, isolated instance. Select **Import workbook** on setup or **Settings → Import .xlsx / .json**. Import creates a separate workbook with a new ID. Check balances, years, receipts and saved scenarios before retiring any older copy. The import size limit is 20 MB.
+
+### Recover an earlier server save
+
+Each successful replacement keeps the previous complete server file at `workbooks.json.bak` and retains up to ten prior versions under `.ledgerhome-history/` in the data directory, named by UTC time and revision. Frequent edits can cycle through these quickly. They can include deleted information. These are local recovery copies vulnerable to the same disk loss as the live file. If validation or backup creation fails, the server refuses the replacement.
+
+1. Pause editing and close other clients. Preserve the original data directory and any unsynced browser changes first. Always work from a copy.
+2. Copy the chosen history file or `.bak` into a new private, empty directory as `workbooks.json`. Server files contain multiple workbooks and cannot be imported as single-workbook JSON.
+3. From a built checkout, run `LEDGERHOME_DATA_DIR="/path/to/recovery" npm run preview -- --host 127.0.0.1 --port 5187 --strictPort`. Use a fresh browser profile at `http://127.0.0.1:5187/` to avoid mixing cached workbooks with the recovery set. If validation fails or the server is offline, stop and try a different copy.
+4. Check the selected version. Export the desired workbook via **Back up all years**, stop the recovery server, and import that file into the normal instance as a separate copy. Compare both versions before resuming edits. Safeguard recovery materials like other backups.
 
 ## Getting Started
 
@@ -82,8 +105,8 @@ Use **Settings → Back up all years** to keep a complete JSON backup somewhere 
 ### Run Locally
 
 ```bash
-git clone https://github.com/<your-username>/my-personal-accountant.git
-cd my-personal-accountant
+git clone https://github.com/vmemphis1/LedgerHome.git
+cd LedgerHome
 npm install
 npm run dev
 ```
@@ -116,7 +139,7 @@ The script installs what LedgerHome needs and sets up Tailscale if it isn't ther
 
 - Workbooks are saved on the Pi, so every device that opens the Pi's address sees the same ones. To bring your existing workbooks across, use **Settings → Back up all years** where they are now, then import the backup once at the Pi's address, from any device. If you have more than one workbook, do this for each one.
 - The Mac app keeps its own workbooks on your Mac, separate from the Pi's. Once you've moved across, use the Pi's address on your Mac too.
-- The workbooks are in `data/workbooks.json` in the project folder on the Pi. To keep a copy off the Pi, download a backup now and then, or copy that file to your Mac.
+- The workbooks are in `data/workbooks.json` in the project folder on the Pi. Follow the encrypted off-device backup and restore instructions above.
 - To see what the service is doing, run `journalctl -fu ledgerhome` on the Pi.
 - To update, run `git pull` in the project folder, then `bash pi/install.sh` again.
 - To stop it for good, run `sudo systemctl disable --now ledgerhome` and `sudo tailscale serve --tcp 5173 off`.
@@ -129,6 +152,7 @@ The script installs what LedgerHome needs and sets up Tailscale if it isn't ther
 | `npm run build` | Type-check (`tsc -b`) and build the production bundle into `dist/` |
 | `npm run preview` | Preview the production build locally |
 | `npm test` | Run Vitest unit tests for the financial engine and import/export utilities |
+| `npm run test:ui` | Build and exercise the production entry point with a fresh profile and temporary fictional data. Free ports 5173 and 5187 first. Set `CHROMIUM_PATH` if the browser is outside `/usr/bin/chromium`. |
 | `npm run test:watch` | Run Vitest in watch mode |
 
 ---

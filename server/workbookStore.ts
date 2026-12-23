@@ -9,6 +9,8 @@
 // Each save bumps the revision. A save based on an older revision is refused, so a
 // device can't overwrite changes it hasn't seen. The browser then merges and tries again.
 
+import { randomUUID } from 'node:crypto';
+import { isWorkspaceList } from '../src/storage/workbookSchema';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -16,6 +18,13 @@ import type { Connect, Plugin } from 'vite';
 
 export const API_PATH = '/api/workbooks';
 const FILE_NAME = 'workbooks.json';
+const HISTORY = '.ledgerhome-history';
+export const HISTORY_LIMIT = 10;
+export { isWorkspaceList };
+
+function revisionValid(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
 
 export interface StoredWorkbooks {
@@ -36,37 +45,80 @@ export function readWorkbooks(dir: string): StoredWorkbooks {
     throw err;
   }
   const parsed = JSON.parse(raw) as Partial<StoredWorkbooks>;
-  if (typeof parsed.revision !== 'number' || !Array.isArray(parsed.workspaces)) {
+  if (!parsed || !revisionValid(parsed.revision) || !isWorkspaceList(parsed.workspaces)) {
     throw new Error(`${FILE_NAME} isn't in the expected format.`);
   }
   return { revision: parsed.revision, workspaces: parsed.workspaces };
 }
 
-export function isWorkspaceList(value: unknown): value is { id: string }[] {
-  return Array.isArray(value) && value.every(
-    (w) => typeof w === 'object' && w !== null && typeof (w as { id?: unknown }).id === 'string');
+// Only publish complete files. Never overwrite a version, even after an older
+// revision is restored. Restrict permissions independently of the original file.
+function atomicWrite(file: string, body: string) {
+  const temp = file + '.' + randomUUID() + '.tmp';
+  const fd = fs.openSync(temp, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, body);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+function archive(dir: string, file: string, revision: number) {
+  const folder = path.join(dir, HISTORY);
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  if (!fs.lstatSync(folder).isDirectory()) throw new Error('Invalid backup directory.');
+  const previous = fs.readFileSync(file, 'utf8');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const name = `workbooks-${stamp}-r${revision}-${randomUUID()}.json`;
+  atomicWrite(file + '.bak', previous);
+  const snapshot = path.join(folder, name);
+  atomicWrite(snapshot, previous);
+  return snapshot;
+}
+
+function pruneHistory(folder: string) {
+  const versions = fs.readdirSync(folder)
+    .filter(entry => /^workbooks-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-r\d+-[a-f0-9-]{36}\.json$/.test(entry))
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  for (const old of versions.slice(0, -HISTORY_LIMIT)) {
+    fs.unlinkSync(path.join(folder, old));
+  }
 }
 
 // Saves the workbooks if baseRevision is the latest. Otherwise returns what is stored
 // now, for the browser to merge with. The previous file is kept as workbooks.json.bak.
 export function writeWorkbooks(dir: string, baseRevision: number, workspaces: unknown[]):
   { ok: true; revision: number } | { ok: false; current: StoredWorkbooks } {
+  if (!revisionValid(baseRevision) || !isWorkspaceList(workspaces)) throw new Error('Invalid workbook save.');
   const current = readWorkbooks(dir);
   if (baseRevision !== current.revision) return { ok: false, current };
   const revision = current.revision + 1;
+  if (!revisionValid(revision)) throw new Error('Invalid revision.');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, FILE_NAME);
-  const temp = `${file}.tmp`;
   const body = JSON.stringify({ revision, savedAt: new Date().toISOString(), workspaces });
-  const fd = fs.openSync(temp, 'w', 0o600);
+  const snapshot = fs.existsSync(file) ? archive(dir, file, current.revision) : null;
   try {
-    fs.writeFileSync(fd, body);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
+    atomicWrite(file, body);
+  } catch (error) {
+    // Failed retries must not displace older versions with duplicate snapshots.
+    if (snapshot) fs.unlinkSync(snapshot);
+    throw error;
   }
-  if (current.revision > 0) fs.copyFileSync(file, `${file}.bak`);
-  fs.renameSync(temp, file);
+  if (snapshot) {
+    try {
+      pruneHistory(path.dirname(snapshot));
+    } catch {
+      // The save has committed. Retry retention on the next successful save.
+      console.warn('Unable to rotate LedgerHome backup history.');
+    }
+  }
   return { ok: true, revision };
 }
 
@@ -113,7 +165,7 @@ function readBody(req: IncomingMessage): Promise<string> {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
         reject(new Error('too large'));
-        req.destroy();
+        chunks.length = 0;
         return;
       }
       chunks.push(chunk);
@@ -130,15 +182,15 @@ export function workbookMiddleware(dir = dataDir()): Connect.NextHandleFunction 
     if (req.method === 'GET') {
       try {
         return send(res, 200, readWorkbooks(dir));
-      } catch (err) {
-        return send(res, 500, { error: `Couldn't read the saved workbooks. ${(err as Error).message}` });
+      } catch {
+        return send(res, 500, { error: "Couldn't read the saved workbooks. Check the data folder or restore a backup." });
       }
     }
     if (req.method !== 'PUT') {
       res.setHeader('Allow', 'GET, PUT');
       return send(res, 405, { error: 'Use GET or PUT.' });
     }
-    if (!(req.headers['content-type'] ?? '').startsWith('application/json')) {
+    if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
       return send(res, 415, { error: 'Send JSON.' });
     }
     readBody(req).then((text) => {
@@ -148,15 +200,15 @@ export function workbookMiddleware(dir = dataDir()): Connect.NextHandleFunction 
       } catch {
         return send(res, 400, { error: "That isn't valid JSON." });
       }
-      if (typeof body.baseRevision !== 'number' || !isWorkspaceList(body.workspaces)) {
+      if (!body || !revisionValid(body.baseRevision) || !isWorkspaceList(body.workspaces)) {
         return send(res, 400, { error: 'Expected baseRevision and a list of workbooks.' });
       }
       try {
         const result = writeWorkbooks(dir, body.baseRevision, body.workspaces);
         if (result.ok) return send(res, 200, { revision: result.revision });
         return send(res, 409, result.current);
-      } catch (err) {
-        return send(res, 500, { error: `Couldn't save the workbooks. ${(err as Error).message}` });
+      } catch {
+        return send(res, 500, { error: "Couldn't save the workbooks. Check the data folder and available space." });
       }
     }, () => send(res, 413, { error: 'That is too large to save.' }));
   };

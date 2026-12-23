@@ -1,3 +1,5 @@
+import type { Scenario } from '../engine/scenarios';
+
 export interface TaxBracket {
   id: string;
   threshold: number;
@@ -156,6 +158,7 @@ export interface PortfolioPlanSettings {
 }
 
 export interface HouseholdState {
+  scenarios?: Scenario[];
   id: string;
   name: string;
   createdAt: string;
