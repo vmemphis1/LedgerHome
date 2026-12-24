@@ -73,7 +73,7 @@ If two devices change the same workbook before either has seen the other's chang
 
 LedgerHome checks that every workbook is complete before it saves them. If one is damaged, nothing is saved, the version saved before it stays, and a message at the top of the page says which item to fix. Imported files get the same check.
 
-Use **Settings → Back up all years** to keep a complete JSON backup somewhere else, such as another computer. Excel exports are seven-sheet reports using the selected rates and include the deductions ledger. Compatible older Excel and JSON files are supported. Imports open a separate copy so existing data stays accessible through the workbook selector.
+Use **Settings → Back up all years** to keep a complete JSON backup somewhere else, such as another computer. A Raspberry Pi can also [back up by itself](#backups-off-the-pi). Excel exports are seven-sheet reports using the selected rates and include the deductions ledger. Compatible older Excel and JSON files are supported. Imports open a separate copy so existing data stays accessible through the workbook selector.
 
 ## Getting Started
 
@@ -118,10 +118,63 @@ The script installs what LedgerHome needs and sets up Tailscale if it isn't ther
 
 - Workbooks are saved on the Pi, so every device that opens the Pi's address sees the same ones. To bring your existing workbooks across, use **Settings → Back up all years** where they are now, then import the backup once at the Pi's address, from any device. If you have more than one workbook, do this for each one.
 - The Mac app keeps its own workbooks on your Mac, separate from the Pi's. Once you've moved across, use the Pi's address on your Mac too.
-- The workbooks are in `data/workbooks.json` in the project folder on the Pi. To keep a copy off the Pi, download a backup now and then, or copy that file to your Mac.
+- The workbooks are in `data/workbooks.json` in the project folder on the Pi. The Pi can keep [encrypted backups](#backups-off-the-pi) of them somewhere else.
 - To see what the service is doing, run `journalctl -fu ledgerhome` on the Pi.
 - To update, run `git pull` in the project folder, then `bash pi/install.sh` again.
 - To stop it for good, run `sudo systemctl disable --now ledgerhome` and `sudo tailscale serve --tcp 5173 off`.
+
+### Backups off the Pi
+
+The Pi can keep encrypted backups of your workbooks somewhere else, so you still have them if the Pi is lost or stops working. Run this on the Pi, in the project folder:
+
+```bash
+bash pi/backup.sh setup
+```
+
+It asks where the backups should go. There are two choices:
+
+- **Cloud storage that works with S3**, such as Cloudflare R2 or Backblaze B2. This is the better choice, because it's always on and it isn't in your home.
+- **Another computer**, such as your Mac. First turn on **Remote Login** on the Mac, in System Settings under **General → Sharing**. The backups go in a folder called `ledgerhome-backup` in your home folder there. If the Mac is asleep when a backup is due, the Pi tries again an hour later.
+
+Setup then shows a recovery key. Save it somewhere other than the Pi, such as your password manager. You need it to open the backups if the Pi is gone, and nobody can open them without it.
+
+After that, the Pi checks every hour. It makes a backup if your workbooks have changed, and at least one a day. Each backup is encrypted before it leaves the Pi, then read back to make sure it arrived. As backups get older, the Pi thins them out. It keeps the newest one from each of the last 24 hours, 14 days, 8 weeks and 12 months that have one.
+
+| Command | Description |
+| --- | --- |
+| `bash pi/backup.sh now` | Make a backup now |
+| `bash pi/backup.sh list` | Show the backups you have |
+| `bash pi/backup.sh restore` | Put the latest backup back. To use an older one, add its ID from the list |
+| `journalctl -u ledgerhome-backup` | Show how the hourly backups went |
+| `sudo systemctl disable --now ledgerhome-backup.timer` | Stop the hourly backups |
+
+- Before it changes anything, `restore` shows what's in the backup and what's on the Pi, and asks you to confirm. It keeps a copy of what it replaces. Use it instead of copying an older file into place yourself, because browsers would then keep both versions.
+- To move to a new Pi, run `bash pi/install.sh` on it, then `bash pi/backup.sh setup` with the same answers. It asks for your recovery key and offers to put your workbooks back. If the old Pi still works, run `bash pi/backup.sh now` on it first and then turn it off, so it doesn't keep adding its own backups.
+
+<details>
+<summary>Setting up Cloudflare R2</summary>
+
+1. In the Cloudflare dashboard, go to **Storage & databases → R2 → Overview**. If you haven't used R2 before, you go through a checkout first, which may ask for a payment method. Backups this small should stay within the free monthly amount.
+2. Choose **Create bucket** and name it, for example `ledgerhome-backups`.
+3. Back on the overview page, choose **Manage** next to **API Tokens** and create a token. Give it the **Object Read & Write** permission, and apply it to that bucket only.
+4. The next page shows an endpoint, an access key ID and a secret access key. Copy them into `bash pi/backup.sh setup`. The secret access key is only shown once.
+
+</details>
+
+<details>
+<summary>Opening a backup without a Pi</summary>
+
+The backups are made with [restic](https://restic.net), so any computer that has restic can open them. For cloud storage, use your own endpoint and bucket in these commands. The last one asks for your recovery key, then puts `workbooks.json` in the folder you're in.
+
+```bash
+export AWS_ACCESS_KEY_ID=your-access-key-id
+export AWS_SECRET_ACCESS_KEY=your-secret-access-key
+restic -r s3:https://abc123.r2.cloudflarestorage.com/ledgerhome-backups/ledgerhome restore latest --target .
+```
+
+For backups on your Mac, you only need the last command, with `~/ledgerhome-backup` after `-r`. Then move the file into the `data` folder in the project folder, on the computer that will run LedgerHome.
+
+</details>
 
 ### Scripts
 
@@ -141,6 +194,7 @@ The script installs what LedgerHome needs and sets up Tailscale if it isn't ther
 
 ```text
 server/                   # Saves workbooks for every device (a Vite server plugin)
+pi/                       # Raspberry Pi service and encrypted backups
 src/
 ├── components/
 │   ├── ui/               # Reusable cards, modals, buttons, segmented controls

@@ -36,5 +36,14 @@ serve() {
   exec node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port "$PORT" --strictPort
 }
 
-# On a Raspberry Pi, pi/install.sh installs these first.
+# On a Raspberry Pi, pi/install.sh installs these first, then runs pi_setup.
 PI_NEEDS="node"
+
+pi_setup() {
+  if [ -f "$HOME/.config/ledgerhome/backup.env" ]; then
+    step "Turning on the backups."
+    bash pi/backup.sh schedule
+  else
+    step "Your workbooks are only kept on this Pi. To back them up somewhere else too, run: bash pi/backup.sh setup"
+  fi
+}
