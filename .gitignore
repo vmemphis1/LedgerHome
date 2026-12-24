@@ -9,7 +9,7 @@ dist
 dist-ssr
 
 # Saved workbooks (see server/workbookStore.ts)
-data/
+/data/
 *.local
 
 # Editor

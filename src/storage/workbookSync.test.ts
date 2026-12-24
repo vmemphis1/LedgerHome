@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanWorkbook } from '../data/periods';
 import { createBlankHousehold } from '../data/presets';
 import type { HouseholdState } from '../types/finance';
-import { hashWorkspaces, matchesBase, mergeWorkspaces } from './workbookSync';
+import { baseFor, hashWorkspaces, matchesBase, mergeWorkspaces } from './workbookSync';
 
 const workbook = (name: string): HouseholdState => cleanWorkbook(createBlankHousehold(name, [{ name: 'Me', salaryYearly: 90000 }]));
 const renamed = (w: HouseholdState, name: string): HouseholdState => ({ ...w, name });
@@ -30,6 +30,22 @@ describe('matchesBase', () => {
     expect(matchesBase([renamed(a, 'A2'), b], base)).toBe(false);
     expect(matchesBase([a], base)).toBe(false);
     expect(matchesBase([a, b, workbook('C')], base)).toBe(false);
+  });
+});
+
+describe('baseFor', () => {
+  const a = workbook('A');
+  const base = { revision: 7, hashes: hashWorkspaces([a]) };
+
+  it('keeps the base while the server moves forward', () => {
+    expect(baseFor(7, base)).toBe(base);
+    expect(baseFor(8, base)).toBe(base);
+    expect(baseFor(3, null)).toBeNull();
+  });
+
+  it('gives this browser’s workbooks to a server that has started again', () => {
+    expect(mergeWorkspaces(base.hashes, [a], []).merged).toEqual([]);
+    expect(mergeWorkspaces(baseFor(0, base)?.hashes ?? null, [a], []).merged).toEqual([a]);
   });
 });
 

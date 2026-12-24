@@ -13,7 +13,7 @@ const SAVE_DELAY_MS = 700;
 const REFRESH_MS = 30_000;
 const RETRY_MS = 15_000;
 
-export type SyncStatus = 'loading' | 'synced' | 'offline' | 'unavailable';
+export type SyncStatus = 'loading' | 'synced' | 'offline' | 'unavailable' | 'refused';
 
 // What the server held when this browser last caught up with it: its revision, and a
 // fingerprint of each workbook. Comparing against it tells which side changed what.
@@ -44,6 +44,13 @@ export function matchesBase(list: HouseholdState[], base: SyncBase): boolean {
   const hashes = hashWorkspaces(list);
   const ids = Object.keys(hashes);
   return ids.length === Object.keys(base.hashes).length && ids.every((id) => base.hashes[id] === hashes[id]);
+}
+
+// A server that is behind the revision this browser last saw isn't the same one any more. It
+// could be a new Raspberry Pi with nothing on it yet, and this could be the only copy left.
+// The old base says nothing about it, so forget it and let the merge keep both sides.
+export function baseFor(revision: number, base: SyncBase | null): SyncBase | null {
+  return base !== null && revision >= base.revision ? base : null;
 }
 
 // Combines this browser's workbooks with the server's, one workbook at a time. A workbook
@@ -109,18 +116,26 @@ function saveBase(base: SyncBase): void {
 }
 
 class Unavailable extends Error {}
+// The server won't save these workbooks. The message says why.
+class Refused extends Error {}
 
 // Gives up on a request that hangs, for example when the connection to the server drops.
 function timeout(ms: number): AbortSignal | undefined {
   return typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined;
 }
 
-async function fetchRemote(): Promise<{ revision: number; workspaces: HouseholdState[] }> {
+interface Remote {
+  revision: number;
+  workspaces: HouseholdState[];
+  backupsStopped?: string;
+}
+
+async function fetchRemote(): Promise<Remote> {
   const res = await fetch(API, { cache: 'no-store', signal: timeout(15_000) });
   if (res.status === 404) throw new Unavailable();
   if (!res.ok) throw new Error(`The server answered ${res.status}.`);
-  const body = (await res.json()) as { revision: number; workspaces: HouseholdState[] };
-  return { revision: body.revision, workspaces: body.workspaces.map(cleanWorkbook) };
+  const body = (await res.json()) as Remote;
+  return { ...body, workspaces: body.workspaces.map(cleanWorkbook) };
 }
 
 function copyNotice(copies: HouseholdState[]): string {
@@ -131,13 +146,24 @@ function copyNotice(copies: HouseholdState[]): string {
 export function useWorkbookSync(
   workspaces: HouseholdState[],
   replace: (workspaces: HouseholdState[]) => void,
-): { ready: boolean; status: SyncStatus; notice: string | null; dismissNotice: () => void } {
+): {
+  ready: boolean;
+  status: SyncStatus;
+  problem: string;
+  backupsStopped: string | undefined; // when they last worked, if they've stopped
+  notice: string | null;
+  dismissNotice: () => void;
+} {
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState<SyncStatus>('loading');
+  const [problem, setProblem] = useState('');
+  const [backupsStopped, setBackupsStopped] = useState<string>();
   const [notice, setNotice] = useState<string | null>(null);
 
   const local = useRef(workspaces);
-  const base = useRef<SyncBase | null>(loadBase());
+  // With no workbooks here, a base would make every workbook on the server look deleted. If this
+  // browser lost its copy, that would delete them all, so start from what the server has instead.
+  const base = useRef<SyncBase | null>(workspaces.length > 0 ? loadBase() : null);
   const caughtUp = useRef(false); // fetched from the server since this page opened
   const replaceRef = useRef(replace);
   const wantFetch = useRef(true);
@@ -153,29 +179,27 @@ export function useWorkbookSync(
     let again = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
 
-    const setBase = (next: SyncBase) => {
-      base.current = next;
-      saveBase(next);
-    };
     const apply = (list: HouseholdState[]) => {
       local.current = list;
       replaceRef.current(list);
     };
     const adopt = (revision: number, remote: HouseholdState[]) => {
       const mine = local.current;
-      if (base.current !== null && matchesBase(mine, base.current)) {
+      const known = baseFor(revision, base.current);
+      if (known !== null && matchesBase(mine, known)) {
         apply(remote);
       } else {
-        const { merged, copies } = mergeWorkspaces(base.current?.hashes ?? null, mine, remote);
+        const { merged, copies } = mergeWorkspaces(known?.hashes ?? null, mine, remote);
         apply(merged);
         if (copies.length > 0) setNotice(copyNotice(copies));
       }
-      setBase({ revision, hashes: hashWorkspaces(remote) });
+      base.current = { revision, hashes: hashWorkspaces(remote) };
       caughtUp.current = true;
     };
 
     const fetchAndMerge = async () => {
       const remote = await fetchRemote();
+      setBackupsStopped(remote.backupsStopped);
       if (!caughtUp.current || remote.revision !== base.current?.revision) adopt(remote.revision, remote.workspaces);
     };
 
@@ -197,9 +221,13 @@ export function useWorkbookSync(
         again = true;
         return;
       }
+      if (res.status === 400 || res.status === 413) {
+        throw new Refused(((await res.json()) as { error: string }).error);
+      }
       if (!res.ok) throw new Error(`The server answered ${res.status}.`);
       const { revision } = (await res.json()) as { revision: number };
-      setBase({ revision, hashes: hashWorkspaces(sent) });
+      base.current = { revision, hashes: hashWorkspaces(sent) };
+      if (!stopped) saveBase(base.current);
     };
 
     const run = async () => {
@@ -222,6 +250,9 @@ export function useWorkbookSync(
         if (stopped) return;
         if (err instanceof Unavailable) {
           setStatus('unavailable');
+        } else if (err instanceof Refused) {
+          setProblem(err.message);
+          setStatus('refused');
         } else {
           setStatus('offline');
           wantFetch.current = true;
@@ -255,11 +286,14 @@ export function useWorkbookSync(
 
   // Save changes made here shortly after they happen.
   useEffect(() => {
+    // App has stored these workbooks by now, so their base can be stored too. If the base went
+    // first and the page then failed, the workbooks it lists would look deleted here next time.
+    if (base.current) saveBase(base.current);
     if (workspaces === local.current) return;
     local.current = workspaces;
     const timer = setTimeout(() => sync.current(), SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [workspaces]);
 
-  return { ready, status, notice, dismissNotice: () => setNotice(null) };
+  return { ready, status, problem, backupsStopped, notice, dismissNotice: () => setNotice(null) };
 }

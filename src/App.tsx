@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Menu, Moon, Settings, Sun, X } from 'lucide-react';
 import type { HouseholdState } from './types/finance';
 import { computeHouseholdMetrics } from './engine/calculations';
+import { formatDisplayDate } from './utils/format';
 import {
   loadPersistedStore,
   loadTheme,
@@ -177,9 +178,20 @@ export function App() {
           Can't reach LedgerHome's server. Changes are kept in this browser and saved when it's back.
         </p>
       )}
+      {sync.status === 'refused' && (
+        <p role="alert" className="bg-rose-50 p-3 text-center text-sm text-rose-700">
+          LedgerHome couldn't save your latest changes, so they are only in this browser. {sync.problem}
+        </p>
+      )}
       {sync.status === 'unavailable' && (
         <p role="status" className="bg-amber-50 p-3 text-center text-sm text-amber-800">
           This server doesn't store workbooks, so changes are saved in this browser only.
+        </p>
+      )}
+      {sync.backupsStopped && (
+        <p role="status" className="bg-amber-50 p-3 text-center text-sm text-amber-800">
+          Your workbooks haven't been backed up since {formatDisplayDate(new Date(sync.backupsStopped).toLocaleDateString('sv-SE'))}.
+          {' '}To find out why, run <code className="whitespace-nowrap font-semibold">bash pi/backup.sh now</code> in the LedgerHome folder on your Raspberry Pi.
         </p>
       )}
       {sync.notice && (

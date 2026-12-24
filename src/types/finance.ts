@@ -88,7 +88,8 @@ export interface TaxDeductionItem {
   isEstimate?: boolean;
 }
 
-export type AssetCategory = 'Cash' | 'Super' | 'Investments' | 'Property' | 'Vehicle' | 'Other';
+export const ASSET_CATEGORIES = ['Cash', 'Super', 'Investments', 'Property', 'Vehicle', 'Other'] as const;
+export type AssetCategory = (typeof ASSET_CATEGORIES)[number];
 export type LiabilityCategory = 'Credit Card' | 'Mortgage' | 'Car Loan' | 'HECS/HELP' | 'Personal Loan' | 'Other';
 
 export interface AssetItem {
