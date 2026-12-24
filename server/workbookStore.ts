@@ -2,7 +2,8 @@
 // sees the same ones. vite.config.ts adds this to the preview server (which the Mac app
 // and the Raspberry Pi service run) and to the dev server.
 //
-//   GET /api/workbooks  ->  { revision, workspaces }
+//   GET /api/workbooks  ->  { revision, workspaces }, plus backupsStopped if backups on the
+//                           Raspberry Pi have stopped working (see backupCheck.ts)
 //   PUT /api/workbooks  <-  { baseRevision, workspaces }
 //                       ->  { revision }, or 409 with the newer { revision, workspaces },
 //                           or 400 with { error } if a workbook is incomplete
@@ -18,6 +19,7 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Connect, Plugin } from 'vite';
 import { workbooksProblem } from '../src/data/checkWorkbook';
+import { backupsStopped } from './backupCheck';
 
 export const API_PATH = '/api/workbooks';
 const FILE_NAME = 'workbooks.json';
@@ -144,13 +146,13 @@ function save(dir: string, text: string | null, res: ServerResponse): void {
   return send(res, 409, result.current);
 }
 
-export function workbookMiddleware(dir = dataDir()): Connect.NextHandleFunction {
+export function workbookMiddleware(dir = dataDir(), checkBackups = backupsStopped): Connect.NextHandleFunction {
   return (req, res, next) => {
     if ((req.url ?? '').split('?')[0] !== API_PATH) return next();
     if (!requestAllowed(req.headers)) return send(res, 403, { error: 'Not allowed from this address.' });
     if (req.method === 'GET') {
       try {
-        return send(res, 200, readWorkbooks(dir));
+        return send(res, 200, { ...readWorkbooks(dir), backupsStopped: checkBackups() });
       } catch (err) {
         return send(res, 500, { error: `Couldn't read the saved workbooks. ${(err as Error).message}` });
       }

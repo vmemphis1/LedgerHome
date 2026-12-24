@@ -140,13 +140,15 @@ Setup then shows a recovery key. Save it somewhere other than the Pi, such as yo
 
 After that, the Pi checks every hour. It makes a backup if your workbooks have changed, and at least one a day. Each backup is encrypted before it leaves the Pi, then read back to make sure it arrived. As backups get older, the Pi thins them out. It keeps the newest one from each of the last 24 hours, 14 days, 8 weeks and 12 months that have one.
 
+If backups haven't worked for two days, LedgerHome shows a notice at the top of the page until they work again.
+
 | Command | Description |
 | --- | --- |
 | `bash pi/backup.sh now` | Make a backup now |
 | `bash pi/backup.sh list` | Show the backups you have |
 | `bash pi/backup.sh restore` | Put the latest backup back. To use an older one, add its ID from the list |
 | `journalctl -u ledgerhome-backup` | Show how the hourly backups went |
-| `sudo systemctl disable --now ledgerhome-backup.timer` | Stop the hourly backups |
+| `sudo systemctl disable --now ledgerhome-backup.timer` | Stop the hourly backups. To start them again, run `bash pi/backup.sh schedule` |
 
 - Before it changes anything, `restore` shows what's in the backup and what's on the Pi, and asks you to confirm. It keeps a copy of what it replaces. Use it instead of copying an older file into place yourself, because browsers would then keep both versions.
 - To move to a new Pi, run `bash pi/install.sh` on it, then `bash pi/backup.sh setup` with the same answers. It asks for your recovery key and offers to put your workbooks back. If the old Pi still works, run `bash pi/backup.sh now` on it first and then turn it off, so it doesn't keep adding its own backups.

@@ -124,12 +124,18 @@ function timeout(ms: number): AbortSignal | undefined {
   return typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined;
 }
 
-async function fetchRemote(): Promise<{ revision: number; workspaces: HouseholdState[] }> {
+interface Remote {
+  revision: number;
+  workspaces: HouseholdState[];
+  backupsStopped?: string;
+}
+
+async function fetchRemote(): Promise<Remote> {
   const res = await fetch(API, { cache: 'no-store', signal: timeout(15_000) });
   if (res.status === 404) throw new Unavailable();
   if (!res.ok) throw new Error(`The server answered ${res.status}.`);
-  const body = (await res.json()) as { revision: number; workspaces: HouseholdState[] };
-  return { revision: body.revision, workspaces: body.workspaces.map(cleanWorkbook) };
+  const body = (await res.json()) as Remote;
+  return { ...body, workspaces: body.workspaces.map(cleanWorkbook) };
 }
 
 function copyNotice(copies: HouseholdState[]): string {
@@ -140,10 +146,18 @@ function copyNotice(copies: HouseholdState[]): string {
 export function useWorkbookSync(
   workspaces: HouseholdState[],
   replace: (workspaces: HouseholdState[]) => void,
-): { ready: boolean; status: SyncStatus; problem: string; notice: string | null; dismissNotice: () => void } {
+): {
+  ready: boolean;
+  status: SyncStatus;
+  problem: string;
+  backupsStopped: string | undefined; // when they last worked, if they've stopped
+  notice: string | null;
+  dismissNotice: () => void;
+} {
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState<SyncStatus>('loading');
   const [problem, setProblem] = useState('');
+  const [backupsStopped, setBackupsStopped] = useState<string>();
   const [notice, setNotice] = useState<string | null>(null);
 
   const local = useRef(workspaces);
@@ -185,6 +199,7 @@ export function useWorkbookSync(
 
     const fetchAndMerge = async () => {
       const remote = await fetchRemote();
+      setBackupsStopped(remote.backupsStopped);
       if (!caughtUp.current || remote.revision !== base.current?.revision) adopt(remote.revision, remote.workspaces);
     };
 
@@ -280,5 +295,5 @@ export function useWorkbookSync(
     return () => clearTimeout(timer);
   }, [workspaces]);
 
-  return { ready, status, problem, notice, dismissNotice: () => setNotice(null) };
+  return { ready, status, problem, backupsStopped, notice, dismissNotice: () => setNotice(null) };
 }

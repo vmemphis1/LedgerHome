@@ -70,8 +70,10 @@ describe('requestAllowed', () => {
 describe('workbookMiddleware', () => {
   let server: http.Server;
   let base: string;
+  let backupsStopped: string | undefined;
   beforeEach(async () => {
-    const handle = workbookMiddleware(dir);
+    backupsStopped = undefined;
+    const handle = workbookMiddleware(dir, () => backupsStopped);
     server = http.createServer((req, res) => handle(req, res, () => {
       res.statusCode = 404;
       res.end('next');
@@ -142,6 +144,11 @@ describe('workbookMiddleware', () => {
     writeWorkbooks(dir, 0, [damaged]);
     expect(await (await fetch(`${base}/api/workbooks`)).json()).toEqual({ revision: 1, workspaces: [damaged] });
     expect((await put({ baseRevision: 1, workspaces: [{ ...damaged, name: 'Home' }] })).status).toBe(200);
+  });
+
+  it('says when backups have stopped working', async () => {
+    backupsStopped = '2026-12-20T03:05:00.000Z';
+    expect(await (await fetch(`${base}/api/workbooks`)).json()).toEqual({ revision: 0, workspaces: [], backupsStopped });
   });
 
   it('refuses bad requests', async () => {

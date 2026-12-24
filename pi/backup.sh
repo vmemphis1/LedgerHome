@@ -21,6 +21,7 @@ CONFIG_DIR="$HOME/.config/ledgerhome"
 SETTINGS="$CONFIG_DIR/backup.env" # where the backups go, and how to sign in there
 KEY_FILE="$CONFIG_DIR/backup.key" # the recovery key, which encrypts every backup
 LAST="$CONFIG_DIR/backup.last"    # a fingerprint of the workbooks in the last backup
+GOOD="$CONFIG_DIR/backup.good"    # its date is when the backups were last known to be up to date
 
 # Keeps the newest backup from each of the last 24 hours, 14 days, 8 weeks and 12 months that have one.
 KEEP=(--keep-hourly 24 --keep-daily 14 --keep-weekly 8 --keep-monthly 12)
@@ -67,7 +68,14 @@ EOF
 
 # ---------------------------------------------------------------- making a backup
 
-# make_backup now always makes one. make_backup timer skips it if nothing has changed today.
+# back_up now always makes one. back_up timer skips it if nothing has changed today.
+back_up() {
+  make_backup "$1"
+  # Only gets here if that went well. LedgerHome shows a notice once this is too old, so it
+  # also notices if this script stops being run. See server/backupCheck.ts.
+  touch "$GOOD"
+}
+
 make_backup() {
   local copy="$WORK/workbooks.json" summary fingerprint id
   exec 9>"$CONFIG_DIR/backup.lock"
@@ -303,7 +311,7 @@ setup() {
 
   echo
   schedule
-  make_backup now
+  back_up now
   echo
   echo "Backups are set up. To see them, run: bash pi/backup.sh list"
 }
@@ -346,7 +354,7 @@ case "${1:-}" in
   setup) setup ;;
   now | timer)
     load_settings
-    make_backup "$1"
+    back_up "$1"
     ;;
   list)
     load_settings

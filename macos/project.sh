@@ -40,10 +40,12 @@ serve() {
 PI_NEEDS="node"
 
 pi_setup() {
-  if [ -f "$HOME/.config/ledgerhome/backup.env" ]; then
+  if [ ! -f "$HOME/.config/ledgerhome/backup.env" ]; then
+    step "Your workbooks are only kept on this Pi. To back them up somewhere else too, run: bash pi/backup.sh setup"
+  elif [ "$(systemctl is-enabled ledgerhome-backup.timer 2>/dev/null)" = disabled ]; then
+    step "You've stopped the hourly backups, so they stay off. To start them again, run: bash pi/backup.sh schedule"
+  else
     step "Turning on the backups."
     bash pi/backup.sh schedule
-  else
-    step "Your workbooks are only kept on this Pi. To back them up somewhere else too, run: bash pi/backup.sh setup"
   fi
 }

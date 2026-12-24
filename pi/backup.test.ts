@@ -2,7 +2,8 @@ import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { backupsStopped } from '../server/backupCheck';
 import { createBlankHousehold } from '../src/data/presets';
 
 // These run the real script with the real restic, storing backups in a folder that stands in
@@ -38,8 +39,9 @@ function pi(storage = '') {
     child.stdin?.end(input);
   });
   return {
-    file, storage,
+    home, file, storage,
     last: path.join(config, 'backup.last'),
+    good: path.join(config, 'backup.good'),
     restic: (args: string[], input = '') => run('restic', args, input),
     backup: (args: string[], input = '') => run('bash', ['pi/backup.sh', ...args], input),
     // The ID of each backup. Each one is a file in the storage.
@@ -131,6 +133,31 @@ describe.skipIf(!canRun)('pi/backup.sh', { timeout: 60_000 }, () => {
 
     fs.rmSync(file);
     expect((await backup(['timer'])).status).toBe(1);
+  });
+
+  it.concurrent('lets LedgerHome see when backups stop working', async () => {
+    vi.spyOn(os, 'uptime').mockReturnValue(24 * 60 * 60);
+    const { home, file, good, backup, save } = pi();
+    const stopped = () => backupsStopped('pi/backup.sh', home); // any file stands in for the timer
+    const daysAgo = Math.floor(Date.now() / 1000) - 3 * 24 * 60 * 60;
+    const then = new Date(daysAgo * 1000).toISOString();
+    const waitThreeDays = () => fs.utimesSync(good, daysAgo, daysAgo);
+
+    // Nothing to back up yet, then a new workbook, then no changes. All of those are fine.
+    for (const names of [[], ['Home'], []]) {
+      if (names.length > 0) save(1, ...names);
+      await backup(['timer']);
+      expect(stopped()).toBeUndefined();
+      waitThreeDays();
+      expect(stopped()).toBe(then);
+    }
+
+    fs.writeFileSync(file, 'damaged');
+    await backup(['timer']);
+    expect(stopped()).toBe(then);
+    save(2, 'Home');
+    await backup(['now']);
+    expect(stopped()).toBeUndefined();
   });
 
   it.concurrent('brings the workbooks to a new Pi', async () => {
