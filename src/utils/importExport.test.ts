@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
+import { workbooksProblem } from '../data/checkWorkbook';
 import { createBlankHousehold } from '../data/presets';
 import {
   buildHouseholdWorkbook,
@@ -139,6 +140,47 @@ describe('importHouseholdFile', () => {
     const hostile = new File(['{"name":"x","__proto__":{"polluted":true},"rates":{"__proto__":{"polluted":true}}}'], 'x.json');
     await importHouseholdFile(hostile);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});
+
+describe('Checking imports', () => {
+  it('refuses a damaged JSON file and says what is wrong', () => {
+    const state = createSyntheticTestHousehold();
+    const attempt = (change: object) => () => parseHouseholdJson(JSON.stringify({ ...state, ...change }));
+    expect(attempt({})).not.toThrow();
+    expect(attempt({ members: [{ ...state.members[0], salaryYearly: 'a lot' }] }))
+      .toThrow('This file can\'t be imported. "Person A" in members of "Test Household" needs a number for salaryYearly.');
+    expect(attempt({ members: [null] })).toThrow('Item 1 in members of "Test Household" is empty or damaged.');
+    expect(attempt({ assets: [state.assets[0], state.assets[0]] })).toThrow('has the same id as another one');
+    expect(attempt({ name: 5 })).toThrow('needs text for name');
+  });
+
+  it('refuses a JSON file that is not a workbook', () => {
+    for (const other of [{}, [], { revision: 3, workspaces: [createSyntheticTestHousehold()] }]) {
+      expect(() => parseHouseholdJson(JSON.stringify(other))).toThrow("That file isn't a LedgerHome workbook.");
+    }
+  });
+
+  it('can save everything it imports', () => {
+    const state = createSyntheticTestHousehold();
+    const legacy = { ...state, assets: [{ ...state.assets[0], category: 'Term deposits' }] };
+    const imports = [
+      parseHouseholdJson('{"name":"Only a name"}'),
+      parseHouseholdJson(JSON.stringify(state)),
+      parseHouseholdJson(JSON.stringify(legacy)),
+      importHouseholdFromWorkbook(buildHouseholdWorkbook(state)),
+      importHouseholdFromWorkbook(buildHouseholdWorkbook(createBlankHousehold('Blank'))),
+    ];
+    expect(workbooksProblem(JSON.parse(JSON.stringify(imports)))).toBeNull();
+    expect(imports[2].assets[0].category).toBe('Other');
+  });
+
+  it('matches asset categories in Excel files to the ones the app uses', () => {
+    const wb = buildHouseholdWorkbook(createBlankHousehold('Home'));
+    wb.Sheets['Balance Sheet'] = XLSX.utils.aoa_to_sheet([
+      ['Assets'], ['Savings', '', 100, 'cash'], ['Coins', '', 200, 'Collectibles'], ['Car', '', 300, ''],
+    ]);
+    expect(importHouseholdFromWorkbook(wb).assets.map((a) => a.category)).toEqual(['Cash', 'Other', 'Vehicle']);
   });
 });
 

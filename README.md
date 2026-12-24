@@ -71,6 +71,8 @@ Changes are saved in `data/workbooks.json` in the project folder, on the compute
 
 If two devices change the same workbook before either has seen the other's change, both versions are kept, and the second one is named with "(this device)" at the end.
 
+LedgerHome checks that every workbook is complete before it saves them. If one is damaged, nothing is saved, the version saved before it stays, and a message at the top of the page says which item to fix. Imported files get the same check.
+
 Use **Settings → Back up all years** to keep a complete JSON backup somewhere else, such as another computer. Excel exports are seven-sheet reports using the selected rates and include the deductions ledger. Compatible older Excel and JSON files are supported. Imports open a separate copy so existing data stays accessible through the workbook selector.
 
 ## Getting Started

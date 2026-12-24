@@ -1,4 +1,5 @@
-import { cleanWorkbook } from '../data/periods';
+import { workbooksProblem } from '../data/checkWorkbook';
+import { assetCategory, cleanWorkbook } from '../data/periods';
 import * as XLSX from 'xlsx';
 import type {
   AssetCategory,
@@ -61,6 +62,20 @@ function strCell(val: unknown): string {
   return String(val).trim();
 }
 
+// The server refuses to save anything while one workbook is damaged, so a damaged file is
+// refused here instead, with the reason.
+function checkImport(state: HouseholdState): HouseholdState {
+  let workbook = state;
+  try {
+    workbook = cleanWorkbook(state);
+  } catch {
+    // Too damaged to tidy up. The check says why.
+  }
+  const problem = workbooksProblem([workbook]);
+  if (problem) throw new Error(`This file can't be imported. ${problem}`);
+  return workbook;
+}
+
 /**
  * Exports a HouseholdState as a downloadable JSON file.
  */
@@ -84,9 +99,12 @@ export function parseHouseholdJson(jsonText: string): HouseholdState {
     throw new Error('Invalid JSON structure.');
   }
   const base = createBlankHousehold(parsed.name || 'Imported Household');
+  if (!Object.keys(base).some((field) => field in parsed)) {
+    throw new Error("That file isn't a LedgerHome workbook.");
+  }
   const now = new Date().toISOString();
 
-  return cleanWorkbook({
+  return checkImport({
     ...base,
     ...parsed,
     id: uid('hh'),
@@ -634,8 +652,8 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
       const val = parseNum(row[2]);
 
       if (section === 'assets') {
-        const explicitCat = strCell(row[3]) as AssetCategory;
-        let category: AssetCategory = explicitCat || 'Other';
+        const explicitCat = strCell(row[3]);
+        let category: AssetCategory = assetCategory(explicitCat);
         if (!explicitCat) {
           if (c0Lower.includes('cash') || c0Lower.includes('bank') || c0Lower.includes('savings')) category = 'Cash';
           else if (c0Lower.includes('super')) category = 'Super';
@@ -772,7 +790,7 @@ export function importHouseholdFromWorkbook(wb: XLSX.WorkBook, fileName = 'Impor
     state.etfTargets = etfs;
   }
 
-  return cleanWorkbook(state);
+  return checkImport(state);
 }
 
 /** Backups are small; refusing very large files avoids freezing the tab on a hostile or corrupt workbook. */

@@ -13,6 +13,7 @@ import type {
   LiabilityCategory,
   LiabilityItem,
 } from '../../types/finance';
+import { ASSET_CATEGORIES } from '../../types/finance';
 import { uid } from '../../data/presets';
 import { formatCurrency } from '../../utils/format';
 import {
@@ -32,15 +33,6 @@ interface BalanceSheetViewProps {
   metrics: ComputedHouseholdMetrics;
   onUpdateState: (updater: (prev: HouseholdState) => HouseholdState) => void;
 }
-
-const ASSET_CATEGORIES: AssetCategory[] = [
-  'Cash',
-  'Super',
-  'Investments',
-  'Property',
-  'Vehicle',
-  'Other',
-];
 
 const LIABILITY_CATEGORIES: LiabilityCategory[] = [
   'Credit Card',

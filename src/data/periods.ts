@@ -1,4 +1,4 @@
-import type { HouseholdState, RatesConfig } from '../types/finance';
+import { ASSET_CATEGORIES, type AssetCategory, type HouseholdState, type RatesConfig } from '../types/finance';
 
 export function taxPeriod(date = new Date()) {
   const year = date.getFullYear() - Number(date.getMonth() < 6);
@@ -49,6 +49,12 @@ export function selectTaxYear(state: HouseholdState, financialYear: string): Hou
   };
 }
 
+// Excel files can hold any text as an asset's category.
+export function assetCategory(text: unknown): AssetCategory {
+  const wanted = String(text).trim().toLowerCase();
+  return ASSET_CATEGORIES.find(category => category.toLowerCase() === wanted) ?? 'Other';
+}
+
 // Older backups and local workbooks may include retired settings.
 export function cleanWorkbook(state: HouseholdState): HouseholdState {
   const clean = (rates: RatesConfig) => {
@@ -81,6 +87,8 @@ export function cleanWorkbook(state: HouseholdState): HouseholdState {
     ...state,
     members,
     taxDeductions,
+    // Excel imports used to keep whatever text they found.
+    assets: state.assets.map(asset => ({ ...asset, category: assetCategory(asset.category) })),
     portfolioPlan,
     balanceSheetSettings,
     etfTargets: linkHoldings(state),
